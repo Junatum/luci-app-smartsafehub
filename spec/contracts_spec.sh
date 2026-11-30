@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Describe 'SmartSafeHub 셸 계약 테스트'
+  It '자동 복구 시험 요청의 소비 및 인증 명령 제한을 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-recovery-pilot.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '셸 문법과 JSON 유효성을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-static-validation.sh"
     The status should be success

@@ -40,7 +40,7 @@ COMMAND_DEFAULT = re.compile(
 # Provided by /etc/rc.common and /etc/diag.sh, which are sourced at runtime.
 SOURCED_FUNCTIONS = {
     'procd_add_reload_trigger', 'procd_close_instance', 'procd_open_instance',
-    'procd_set_param', 'set_state',
+    'procd_set_param', 'set_state', 'boot_hook_add',
 }
 INTERNAL = set('''
 if then elif else fi for in do done while until case esac function return exit
@@ -71,7 +71,7 @@ def router_scripts(root: Path) -> list[Path]:
             continue
         rel = path.relative_to(root).as_posix()
         if not rel.startswith(('root/usr/libexec/', 'root/usr/lib/', 'root/etc/',
-                               'root/www/cgi-bin/')):
+                               'root/www/cgi-bin/', 'root/lib/preinit/')):
             continue
         with path.open('rb') as stream:
             shebang = stream.readline(128).decode('utf-8', errors='replace').strip()
@@ -329,7 +329,7 @@ def audit(root: Path, allowed: set[str]) -> list[str]:
     # A newly added script requiring bash/python must not escape the audit just
     # because its shebang is not /bin/sh. Ucode files have no shell shebang.
     runtime_roots = ('root/usr/libexec/', 'root/usr/lib/', 'root/etc/',
-                     'root/www/cgi-bin/')
+                     'root/www/cgi-bin/', 'root/lib/preinit/')
     for path in sorted((root / 'root').rglob('*')):
         if not path.is_file():
             continue

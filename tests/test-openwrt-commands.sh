@@ -126,6 +126,21 @@ EOF
 check_blocked xxd
 rm "$TMP/root/etc/init.d/smartsafehub-fixture"
 
+# A sourced Preinit entry must be audited too, without adding stat to stock BusyBox.
+mkdir -p "$TMP/root/lib/preinit"
+cat > "$TMP/root/lib/preinit/35-fixture" <<'EOF'
+#!/bin/sh
+stat /tmp
+EOF
+check_blocked stat
+cat > "$TMP/root/lib/preinit/35-fixture" <<'EOF'
+#!/bin/sh
+fixture() { ls -ldn /tmp; }
+boot_hook_add preinit_main fixture
+EOF
+check_allowed
+rm "$TMP/root/lib/preinit/35-fixture"
+
 # curl is guaranteed by LUCI_DEPENDS. The shared HTTP helper enforces
 # no-redirect and TLS policy (verified by test-http-transport.sh).
 grep -Eq '^curl$' "$POLICY" || fail 'curl must be in the required package command policy'
