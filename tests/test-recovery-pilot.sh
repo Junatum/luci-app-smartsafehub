@@ -100,23 +100,28 @@ sshrec_pilot_stop() { exit 99; }
 mount() {
     [ "$#" = 6 ] && [ "$1 $2 $3 $5 $6" = "-t ubifs -o ubi0:rootfs_data $sshrec_mount" ] || fail mock_mount_arguments
     [ -z "${mounted:-}" ] || fail double_mount
+    [ "${fail_mount:-}" != "$4" ] || return 1
     mounted="$4"; printf '%s\n' "$mounted" >> "$TMP/mount-log"
     cp -R "$disk/." "$sshrec_mount/"
 }
 umount() {
     [ "$1" = "$sshrec_mount" ] && [ -n "$mounted" ] || fail mock_umount
-    [ "${fail_unmount:-0}" = 0 ] || return 1
+    [ "${fail_unmount:-0}" != 1 ] && [ "${fail_unmount:-0}" != "$mounted" ] || return 1
     if [ "$mounted" = rw,noatime ] && [ ! -e "$sshrec_mount$sshrec_path" ] && [ "${fail_sync:-0}" = 0 ]; then rm -f "$disk$sshrec_path"; fi
     rm -rf "$sshrec_mount/upper" "$sshrec_mount$sshrec_path"
     mounted=''
 }
 sync() { [ "${fail_sync:-0}" = 0 ]; }
+rm() {
+    if [ "${fail_remove:-0}" = 1 ] && [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$sshrec_mount$sshrec_path" ]; then return 1; fi
+    command rm "$@"
+}
 reset() {
     rm -rf "$sshrec_mount" "$sshrec_ram" "$disk"
     mkdir -p "$disk/upper/etc/dropbear"
     printf 'mock key\n' > "$disk/upper$sshrec_host"
     chmod 600 "$disk/upper$sshrec_host"
-    : > "$TMP/mount-log"; mounted=''; fail_sync=0; fail_unmount=0; host_key="$KEY"
+    : > "$TMP/mount-log"; mounted=''; fail_sync=0; fail_unmount=0; fail_mount=''; fail_remove=0; host_key="$KEY"
 }
 reset; reject sshrec_pilot_consume false
 [ "$(cat "$TMP/mount-log")" = ro,noatime ] || fail unnecessary_rw_mount
@@ -136,6 +141,19 @@ reject sshrec_pilot_consume false; [ ! -e "$sshrec_ram" ] && [ -e "$disk$sshrec_
 reset; write_request "$disk$sshrec_path"; fail_unmount=1
 code=0; (sshrec_pilot_consume false) || code=$?
 [ "$code" = 99 ] || fail unmount_must_stop
+# Failures at the second mount/unmount are independent of the RO probe.
+for mode in ro,noatime rw,noatime; do
+    reset; write_request "$disk$sshrec_path"; fail_mount="$mode"
+    reject sshrec_pilot_consume false
+    [ -e "$disk$sshrec_path" ] && [ ! -e "$sshrec_ram" ] && [ -z "$mounted" ] || fail mount_failure_state
+done
+reset; write_request "$disk$sshrec_path"; fail_remove=1
+reject sshrec_pilot_consume false
+[ -e "$disk$sshrec_path" ] && [ ! -e "$sshrec_ram" ] && [ -z "$mounted" ] || fail remove_failure_state
+reset; write_request "$disk$sshrec_path"; fail_unmount=rw,noatime
+code=0; (sshrec_pilot_consume false) || code=$?
+[ "$code" = 99 ] && [ "$(cat "$TMP/mount-log")" = "$(printf 'ro,noatime\nrw,noatime')" ] || fail rw_unmount_must_stop
+[ -e "$disk$sshrec_path" ] && [ ! -e "$sshrec_ram/active" ] || fail rw_unmount_state
 [ ! -e "$ROOT/root/usr/share/smartsafehub/recovery-pilot-v1" ] || fail pilot_marker_must_not_ship
 # Explicit gate: preserve original path when failsafe is disabled upstream.
 pi_preinit_no_failsafe=y; sshrec_pilot_preinit || fail disabled
