@@ -77,10 +77,6 @@ grep -Fq 'refreshDeviceRegistrationStatus' "$ACCOUNT_HOOK" || {
 	echo 'account registration hook must synchronize the latest Hub state' >&2
 	exit 1
 }
-grep -Fq 'const PAIRING_POLL_INTERVAL_MS = 5_000;' "$ACCOUNT_HOOK" || {
-	echo 'account registration hook must poll while a pairing code is active' >&2
-	exit 1
-}
 grep -Fq 'const LOCAL_STATUS_POLL_INTERVAL_MS = 5_000;' "$ACCOUNT_HOOK" || {
 	echo 'account page must watch router-local registration state while it stays open' >&2
 	exit 1
@@ -89,8 +85,8 @@ grep -Fq 'window.setInterval' "$ACCOUNT_HOOK" || {
 	echo 'account page must periodically reread router-local registration state' >&2
 	exit 1
 }
-grep -Fq 'if (!status?.pairingCode || status.accountRegistered === true)' "$ACCOUNT_HOOK" || {
-	echo 'pairing polling must stop once the account is connected' >&2
+grep -Fq 'shouldSyncPairing(localStatus, Date.now(), performance.now() - lastPairingSync.current)' "$ACCOUNT_HOOK" || {
+	echo 'pairing polling must request Hub sync while an unconsumed code is valid' >&2
 	exit 1
 }
 grep -Fq 'if (loading && !data) return <LoadingPanel />;' "$ACCOUNT_PAGE" || {
