@@ -14,7 +14,18 @@ if [ "${1:-}" = pilot-session ]; then
 		sshrec_gate '' && sshrec_mount_safe && sshrec_live &&
 		[ -f "$sshrec_ram/active" ] && [ ! -e /tmp/failsafe ] || fail NOT_ACTIVE
 	session="$(cat "$sshrec_ram/session")" || fail SESSION
-	sshrec_dispatch "$session" "${SSH_ORIGINAL_COMMAND:-}" || fail COMMAND_DENIED
+	if [ -f "$sshrec_ram/restore-mode" ]; then
+		sshrec_restore_gate '' || fail ROM_UNSUPPORTED
+		# Serialize commands and shutdown. A killed command must fail closed.
+		mkdir "$sshrec_ram/command.lock" || fail BUSY
+		trap 'rmdir "$sshrec_ram/command.lock"' EXIT
+		trap 'exit 1' HUP INT TERM
+		sshrec_live && [ -f "$sshrec_ram/active" ] || fail NOT_ACTIVE
+		. /usr/lib/smartsafehub/recovery-restore.sh
+		sshrec_restore_dispatch "$session" "${SSH_ORIGINAL_COMMAND:-}" || fail COMMAND_DENIED
+	else
+		sshrec_dispatch "$session" "${SSH_ORIGINAL_COMMAND:-}" || fail COMMAND_DENIED
+	fi
 	exit 0
 fi
 
@@ -36,7 +47,10 @@ case "${1:-}" in
 	support)
 		[ "$#" = 1 ] || fail ARGUMENTS
 		printf 'RECOVERY_PILOT_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
-	arm|cancel)
+	restore-support)
+		[ "$#" = 1 ] && sshrec_restore_gate /rom || fail ROM_UNSUPPORTED
+		printf 'RECOVERY_RESTORE_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
+	arm|arm-restore|cancel)
 		action="$1"
 		sshrec_runtime_ready || fail RUNTIME
 		mkdir "$sshrec_lock" || fail BUSY
@@ -52,8 +66,13 @@ case "${1:-}" in
 		[ "$#" = 4 ] && sshrec_session_valid "$2" && sshrec_key_valid "$3" &&
 			[ "$4" = "$pin" ] || fail ARGUMENTS
 		[ ! -e "/overlay$sshrec_path" ] && [ ! -L "/overlay$sshrec_path" ] || fail PENDING
+		schema=1
+		if [ "$action" = arm-restore ]; then
+			sshrec_restore_gate /rom || fail ROM_UNSUPPORTED
+			schema=2
+		fi
 		pending_tmp="$(mktemp /overlay/.smartsafehub-recovery.XXXXXX)" || fail STORE
-		printf '1\niptime,ax3000sm\n%s\n%s\n%s\n' "$2" "$3" "$4" > "$pending_tmp" &&
+		printf '%s\niptime,ax3000sm\n%s\n%s\n%s\n' "$schema" "$2" "$3" "$4" > "$pending_tmp" &&
 			sshrec_read_request "$pending_tmp" || fail STORE
 		mv "$pending_tmp" "/overlay$sshrec_path" || fail STORE
 		if ! sync || ! sshrec_read_request "/overlay$sshrec_path"; then

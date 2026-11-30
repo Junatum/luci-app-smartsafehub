@@ -63,10 +63,11 @@ sshrec_read_request() {
 		IFS= read -r sshrec_session && IFS= read -r sshrec_client &&
 		IFS= read -r sshrec_pin
 	} < "$file" || return 1
-	[ "$sshrec_schema" = 1 ] && [ "$sshrec_model" = iptime,ax3000sm ] &&
+	case "$sshrec_schema" in 1) ;; 2) sshrec_restore_gate '' || return 1 ;; *) return 1 ;; esac
+	[ "$sshrec_model" = iptime,ax3000sm ] &&
 		sshrec_session_valid "$sshrec_session" && sshrec_key_valid "$sshrec_client" &&
 		sshrec_key_valid "$sshrec_pin" || return 1
-	printf '1\niptime,ax3000sm\n%s\n%s\n%s\n' "$sshrec_session" "$sshrec_client" "$sshrec_pin" | cmp -s "$file" -
+	printf '%s\niptime,ax3000sm\n%s\n%s\n%s\n' "$sshrec_schema" "$sshrec_session" "$sshrec_client" "$sshrec_pin" | cmp -s "$file" -
 }
 
 sshrec_model_ok() {
@@ -86,6 +87,19 @@ sshrec_gate() {
 	for tool in /usr/sbin/dropbear /usr/bin/dropbearkey; do
 		[ -x "$prefix$tool" ] || return 1
 		[ -z "$prefix" ] || cmp -s "$prefix$tool" "$tool" || return 1
+	done
+}
+
+# A separate opt-in ROM marker is required for destructive protocol v1.
+sshrec_restore_gate() {
+	local prefix="$1" file
+	sshrec_gate "$prefix" || return 1
+	file=/usr/share/smartsafehub/recovery-restore-v1
+	[ -f "$prefix$file" ] && [ ! -L "$prefix$file" ] &&
+		[ "$(cat "$prefix$file")" = restore-v1 ] || return 1
+	for file in /usr/lib/smartsafehub/recovery-prepare.sh /usr/lib/smartsafehub/recovery-restore.sh; do
+		[ -f "$prefix$file" ] && [ ! -L "$prefix$file" ] || return 1
+		[ -z "$prefix" ] || cmp -s "$prefix$file" "$file" || return 1
 	done
 }
 
@@ -150,7 +164,7 @@ sshrec_dispatch() {
 	sshrec_session_valid "$session" || return 1
 	case "$2" in
 		"status $session") printf 'RECOVERY_PILOT_READY schema=1 model=iptime,ax3000sm session=%s root=ro-squashfs overlay=unmounted\n' "$session" ;;
-		"cancel $session") : > "$sshrec_ram/cancel" || return 1; printf 'RECOVERY_PILOT_CANCELLED\n' ;;
+		"cancel $session") [ ! -e "$sshrec_ram/destructive" ] || return 1; : > "$sshrec_ram/cancel" || return 1; printf 'RECOVERY_PILOT_CANCELLED\n' ;;
 		*) return 1 ;;
 	esac
 }

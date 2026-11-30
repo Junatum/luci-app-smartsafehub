@@ -8,6 +8,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It '자동 복원 명령의 읽기 전용 검사와 삭제 이후 재부팅 금지를 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-recovery-restore.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '셸 문법과 JSON 유효성을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-static-validation.sh"
     The status should be success

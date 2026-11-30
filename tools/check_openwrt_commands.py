@@ -17,7 +17,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / 'tools/openwrt-25.12-commands.txt'
 SHELL = re.compile(r'^#!\s*(?:/bin/sh|/bin/ash|/usr/bin/env\s+sh)(?:\s|$)')
-FUNCTION = re.compile(r'^\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*\(\s*\)\s*\{')
+# POSIX function bodies may be brace groups or subshell compound commands.
+FUNCTION = re.compile(r'^\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*\(\s*\)\s*[({]')
 HEREDOC = re.compile(r'<<-?\s*([\'\"]?)([a-zA-Z_][a-zA-Z_0-9]*)\1')
 # Command sites: first word, pipeline/statement/conditional, and substitutions.
 SITE = re.compile(

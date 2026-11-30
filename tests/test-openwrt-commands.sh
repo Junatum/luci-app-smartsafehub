@@ -75,6 +75,49 @@ EOF
 check_allowed
 sh "$FILE" || fail 'subshell helper changed the caller variables'
 
+# POSIX also permits a subshell directly as the function body. Recognize
+# both local calls and functions imported from another shipped shell file.
+mkdir -p "$TMP/root/usr/lib/smartsafehub"
+HELPER="$TMP/root/usr/lib/smartsafehub/recovery-fixture.sh"
+cat > "$HELPER" <<'EOF'
+#!/bin/sh
+fixture_snapshot() (
+    count=12
+    printf '%s\n' "$count"
+)
+EOF
+cat > "$FILE" <<'EOF'
+#!/bin/sh
+count=7
+local_snapshot() (
+    count=9
+    printf '%s\n' "$count"
+)
+. /usr/lib/smartsafehub/recovery-fixture.sh
+[ "$(local_snapshot)" = 9 ]
+[ "$(fixture_snapshot)" = 12 ]
+[ "$count" -eq 7 ]
+EOF
+check_allowed
+# Execute the fixture without requiring the production absolute source path.
+sed "s|/usr/lib/smartsafehub/recovery-fixture.sh|$HELPER|" "$FILE" > "$TMP/run.sh"
+sh -e "$TMP/run.sh" || fail 'direct subshell function changed caller state'
+
+# Recognizing a function must not exempt unsupported commands in its body.
+cat > "$HELPER" <<'EOF'
+#!/bin/sh
+fixture_snapshot() (
+    od -An -tx1 /dev/urandom
+)
+EOF
+check_blocked od
+rm "$HELPER"
+# Remove the sourced call before subsequent independent mutation cases.
+cat > "$FILE" <<'EOF'
+#!/bin/sh
+printf '%s\n' ok
+EOF
+
 cat >> "$FILE" <<'EOF'
 od -An -tx1 /dev/urandom
 EOF
