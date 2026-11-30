@@ -35,7 +35,7 @@ grep -Fq '>마지막 확인</dt>' "$PAGE" || fail 'account status must label the
 grep -Fq "timeoutMs: 6000" "$API" || fail 'RPC account sync must promptly return an accepted job'
 grep -Fq "ensure_job('device-sync')" "$RPC" || fail 'RPC account sync must use detached worker'
 
-grep -Fq 'const connected = status?.accountRegistered === true;' "$PAGE" || fail 'page must derive explicit account connection state'
+grep -Fq 'const connected = status?.accountRegistered === true && !recoveryRequired;' "$PAGE" || fail 'page must derive explicit account connection state'
 grep -Fq 'const pairingCode = !connected && !expired ? status?.pairingCode : null;' "$PAGE" || fail 'connected devices must never display a stale pairing code'
 grep -Fq 'SmartSafeHub 계정에 연결됨' "$PAGE" || fail 'connected state must be clearly communicated'
 grep -Fq '계정에 연결하면 웹사이트에서 기기를 관리하고 Cloud 기능과 구독 권한을 사용할 수 있습니다.' "$PAGE" || fail 'account introduction must stay concise enough for the account card'
@@ -50,4 +50,6 @@ grep -Fq "navigator.clipboard?.writeText" "$PAGE" || fail 'pairing copy must use
 grep -Fq "document.execCommand('copy')" "$PAGE" || fail 'pairing copy must keep an HTTP-router fallback'
 grep -Fq '웹사이트에서 기기 관리' "$PAGE" || fail 'connected devices must link to website device management'
 
+grep -Fq 'DEVICE_AUTH_RECOVERY_REQUIRED' "$PAGE" || fail 'account page must recognize recovery state'
+grep -Fq '인증 후 확인' "$PAGE" || fail 'unverified entitlement must not show the Free plan'
 echo 'PASS: SmartSafeHub account UI contract is present'
