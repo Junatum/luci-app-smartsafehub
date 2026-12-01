@@ -68,5 +68,51 @@ esac
 build="$(jsonfilter -i "$rom" -e '@.build_id' 2>/dev/null)" || unavailable
 case "$build" in ''|.|..|*[!A-Za-z0-9._-]*) unavailable ;; esac
 [ "${#build}" -le 128 ] || unavailable
+# Inspect only kernel state. A directory alone is not proof of persistence.
+# Test harness substitutions are process environment, never CGI HTTP headers.
+storage_state() {
+ local mounts="${SMARTSAFEHUB_INSTALL_MOUNTS:-/proc/mounts}"
+ local init_mounts="${SMARTSAFEHUB_INSTALL_INIT_MOUNTS:-/proc/1/mounts}"
+ local sys="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}" b mtd f
+ b="$sys/ubi/ubi0"
+ for f in "$mounts" "$init_mounts"; do
+  [ -r "$f" ] || { echo unknown; return; }
+  if awk '$2=="/tmp/root" && $3=="tmpfs" {v=1} $2=="/" && $3=="overlay" && $4 ~ /(^|,)upperdir=\/tmp\// {v=1} END {exit !v}' "$f"; then
+   echo volatile; return
+  fi
+  awk '
+   function has(opt, value, a,n,j) { n=split(opt,a,","); for(j=1;j<=n;j++) if(a[j]==value) return 1; return 0 }
+   $2=="/rom" {r++; if($3=="squashfs" && has($4,"ro")) rom=1}
+   $2=="/overlay" {o++; if($3=="ubifs" && ($1=="/dev/ubi0_2" || $1=="ubi0:rootfs_data") && has($4,"rw")) ov=1}
+   $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/overlay/upper") && has($4,"workdir=/overlay/work")) root=1}
+   END {exit !(r==1 && o==1 && nroot==1 && rom && ov && root)}' "$f" || { echo invalid; return; }
+ done
+ mtd="$(cat "$b/mtd_num" 2>/dev/null)" || { echo unknown; return; }
+ case "$mtd" in ''|*[!0-9]*) echo invalid; return ;; esac
+ if [ "$(cat "$sys/mtd/mtd$mtd/name" 2>/dev/null)" = ubi ] &&
+    [ "$(cat "$sys/mtd/mtd$mtd/size" 2>/dev/null)" = 115343360 ] &&
+    [ "$(cat "$sys/mtd/mtd$mtd/erasesize" 2>/dev/null)" = 131072 ] &&
+    [ "$(cat "$b/eraseblock_size" 2>/dev/null)" = 126976 ] &&
+    [ "$(cat "$b/ro_mode" 2>/dev/null)" = 0 ] &&
+    [ "$(cat "${b}_2/name" 2>/dev/null)" = rootfs_data ] &&
+    [ "$(cat "${b}_2/type" 2>/dev/null)" = dynamic ] &&
+    [ "$(cat "${b}_2/corrupted" 2>/dev/null)" = 0 ] &&
+    [ "$(cat "${b}_2/upd_marker" 2>/dev/null)" = 0 ]; then
+  echo persistent
+ else
+  echo invalid
+ fi
+}
+case "${HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA:-2}" in
+ 2|3) ;;
+ *) reply '400 Bad Request' '{"error":"schema"}' ;;
+esac
+storage=unknown
+[ "$code" != iptime-ax3000sm ] || storage="$(storage_state)"
+if [ "${HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA:-2}" = 3 ]; then
+ reply '200 OK' "{\"schema\":3,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
+fi
+# Older clients cannot interpret storage. Do not advertise success on a RAM overlay.
+[ "$code" != iptime-ax3000sm ] || [ "$storage" = persistent ] || unavailable
 # Only fixed model codes and validated ASCII build IDs reach JSON interpolation.
 reply '200 OK' "{\"schema\":2,\"device_code\":\"$code\",\"build_id\":\"$build\"}"

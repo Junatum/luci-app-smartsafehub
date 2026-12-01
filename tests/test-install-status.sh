@@ -48,13 +48,42 @@ expect() {
  if grep -qi '^Access-Control-Allow-' "$TMP/response"; then fail 'CORS enabled'; fi
  tail -n 1 "$TMP/response" | jq -e "$2" >/dev/null || fail "unexpected response: $(cat "$TMP/response")"
 }
+export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/mounts" SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/init-mounts" SMARTSAFEHUB_INSTALL_SYS="$TMP/sys"
+mkdir -p "$TMP/sys/ubi/ubi0" "$TMP/sys/ubi/ubi0_2" "$TMP/sys/mtd/mtd7"
+for entry in ubi/ubi0/mtd_num:7 ubi/ubi0/eraseblock_size:126976 ubi/ubi0/ro_mode:0 ubi/ubi0_2/name:rootfs_data ubi/ubi0_2/type:dynamic ubi/ubi0_2/corrupted:0 ubi/ubi0_2/upd_marker:0 mtd/mtd7/name:ubi mtd/mtd7/size:115343360 mtd/mtd7/erasesize:131072; do
+ printf '%s\n' "${entry#*:}" > "$TMP/sys/${entry%:*}"
+done
+cat > "$TMP/mounts" <<'MOUNTS'
+/dev/root /rom squashfs ro 0 0
+/dev/ubi0_2 /overlay ubifs rw 0 0
+overlayfs:/overlay / overlay rw,lowerdir=/,upperdir=/overlay/upper,workdir=/overlay/work 0 0
+MOUNTS
+cp "$TMP/mounts" "$TMP/init-mounts"
 valid='{"schema":1,"device_code":"iptime-ax3000sm","build_id":"20260913T070000Z-abcdef123456","secret":"never-return"}'
 write_metadata "$valid"
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000sm",build_id:"20260913T070000Z-abcdef123456"}'
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.schema==3 and .storage=="persistent"')
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '400 Bad Request' '.error=="schema"')
+cp "$TMP/mounts" "$TMP/good"
+printf '%s\n' 'tmpfs /tmp/root tmpfs rw 0 0' > "$TMP/mounts"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="volatile"')
+expect '503 Service Unavailable' '.error=="unavailable"'
+cp "$TMP/good" "$TMP/mounts"
+sed 's@workdir=/overlay/work@workdir=/tmp/work@' "$TMP/good" > "$TMP/init-mounts"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+cp "$TMP/good" "$TMP/init-mounts"
+printf '1\n' > "$TMP/sys/ubi/ubi0_2/corrupted"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+printf '0\n' > "$TMP/sys/ubi/ubi0_2/corrupted"
+sed 's@/dev/ubi0_2@/dev/ubi0_4@' "$TMP/good" > "$TMP/mounts"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+cp "$TMP/good" "$TMP/mounts"
+(export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/nonexistent" HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="unknown"')
 write_metadata '{"schema":1,"device_code":"iptime-ax3000se","build_id":"build-2"}'
 printf '%s\n' iptime,ax3000se > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000se",build_id:"build-2"}'
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.schema==3 and .storage=="unknown"')
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '503 Service Unavailable' '.error=="unavailable"'
 write_metadata "$valid"
