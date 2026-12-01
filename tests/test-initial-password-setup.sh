@@ -113,6 +113,25 @@ grep -Fq 'if (password !== confirmation)' "$SETUP_PAGE" || \
 	fail 'initial setup must require password confirmation'
 grep -Fq 'autoComplete="new-password"' "$SETUP_PAGE" || \
 	fail 'initial password fields must expose new-password autocomplete semantics'
+# Native keyboard order must follow the two fields and submit before the eye.
+awk '
+	/id="smartsafehub-new-root-password"/ { new_field = NR }
+	/id="smartsafehub-confirm-root-password"/ { confirm = NR }
+	/class="ssh-login-submit"/ { submit = NR }
+	/class="ssh-login-password-toggle"/ { eye = NR }
+	END { exit !(new_field && new_field < confirm && confirm < submit && submit < eye) }
+' "$SETUP_PAGE" || fail 'Tab must visit new password, confirmation and submit before visibility toggle'
+if grep -Eq 'tabIndex=|tabindex=' "$SETUP_PAGE"; then
+	fail 'initial password form must preserve native keyboard navigation without tabindex overrides'
+fi
+grep -Fq 'class="ssh-login-form ssh-password-setup-form"' "$SETUP_PAGE" || \
+	fail 'initial setup must use the dedicated grid layout'
+grep -Fq 'class="ssh-login-field ssh-password-setup-new-field"' "$SETUP_PAGE" || \
+	fail 'new password must occupy the first grid cell'
+grep -Fq '.ssh-password-setup-form > .ssh-login-password-toggle {' "$STYLES" || \
+	fail 'visibility button must retain its position next to the new password field'
+grep -Fq 'aria-pressed={showPassword}' "$SETUP_PAGE" || \
+	fail 'visibility toggle must retain its accessible state'
 grep -Fq 'await setInitialRootPassword(password);' "$SETUP_PAGE" || \
 	fail 'initial setup form must call the dedicated server-side password setter'
 grep -Fq 'await logoutLuciSession();' "$SETUP_PAGE" || \
