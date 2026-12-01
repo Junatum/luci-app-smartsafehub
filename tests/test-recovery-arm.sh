@@ -53,6 +53,7 @@ ls() {
     command printf '%s\n' "$meta" | awk -v uid="$HOST_UID" 'NF==3 {if ($3==uid) $3=0; print $1,$2,$3; ok=1} END {exit !ok}'
 }
 sshrec_geometry() { [ "$FAULT" != geometry ]; }
+sshrec_lan1_peer() { [ "$1" = 192.168.1.100 ] && [ "$FAULT" != wrong_port ]; }
 sshrec_host_public() { command printf '%s\n' "$KEY"; }
 # Inject only the final validation fault; all other checks use the real parser.
 sshrec_read_request() {
@@ -132,7 +133,8 @@ reset() {
         printf 'pilot-v1\n' > "$p"; chmod 755 "$p"; cp -p "$p" "$q"
     done
     FAULT=none; SSH_CONNECTION='192.168.1.100 1234 192.168.1.1 22'
-    export FAULT SSH_CONNECTION
+    REMOTE_ADDR=192.168.1.100
+    export FAULT SSH_CONNECTION REMOTE_ADDR
 }
 run() {
     code=0
@@ -190,4 +192,19 @@ printf 'restore-v1\n' > "$p"; cp "$p" "$q"
 run arm-restore "$SESSION" "$KEY" "$KEY"
 [ "$code" = 0 ] && [ "$(sed -n '1p' "$REQUEST")" = 2 ] || fail schema2
 clean
-printf 'PASS: recovery arm/cancel, ROM/model gates, store/rename/sync/reboot failures and cleanup uncertainty\n'
+# Public-key lookup is read-only on a pilot-enabled ROM, even without SSH login.
+reset; SSH_CONNECTION=''; run web-host-key
+[ "$code" = 0 ] && [ "$(cat "$WORK/out")" = "$KEY" ] || fail web_key
+[ ! -s "$WORK/trace" ] || fail web_key_mutation
+no_pending; no_reboot; clean
+run web-host-key extra; error LOCAL_SSH_REQUIRED; no_pending
+arm; error LOCAL_SSH_REQUIRED; no_pending; no_reboot
+reset; REMOTE_ADDR=192.168.1.101; run web-host-key; error LAN1_REQUIRED; no_pending; no_reboot
+reset; FAULT=wrong_port; run web-host-key; error LAN1_REQUIRED; no_pending; no_reboot
+arm; error LAN1_REQUIRED; no_pending; no_reboot
+reset; rm "$WORK/rom$WORK/live/usr/share/smartsafehub/recovery-pilot-v1"; run web-host-key; error ROM_UNSUPPORTED; no_pending
+# No generic LuCI RPC or user-facing key display remains.
+RPC="$ROOT/root/usr/share/rpcd/ucode/smartsafehub.uc"
+ACL="$ROOT/root/usr/share/rpcd/acl.d/luci-app-smartsafehub.json"
+if grep -q recovery_host_key "$RPC" "$ACL" "$ROOT/frontend/src/pages/SettingsPage.tsx"; then fail old_key_rpc; fi
+printf 'PASS: recovery arm/cancel, LAN1-only public-key lookup, ROM/model gates, store/rename/sync/reboot failures and cleanup uncertainty\n'

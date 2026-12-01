@@ -108,6 +108,8 @@ sshrec_pilot_run() {
 		pid=$!
 		while kill -0 "$pid" 2>/dev/null && sshrec_live; do sleep 1; done
 		sshrec_pilot_finish_guard
+		# Allow the authenticated cancel response and SSH exit status to drain.
+		[ ! -e "$sshrec_ram/cancel" ] || sleep 2
 		kill "$pid" 2>/dev/null
 		# Existing authenticated children cannot run anything after active removal.
 		ip link set dev lan1 down 2>/dev/null

@@ -143,6 +143,47 @@ sshrec_local_peer() {
 	case "$1" in '192.168.1.100 '*\ 192.168.1.1\ *) return 0 ;; *) return 1 ;; esac
 }
 
+# Normal boot only. The peer must have a direct route, a resolved neighbor,
+# and exactly one learned (non-local) bridge FDB entry on physical LAN1.
+# Linux's legacy brforward records are 16 bytes (struct __fdb_entry).
+# This is a port observation, not cryptographic identity or proof that no
+# switch is present. Missing/offloaded/unreadable FDB data fails closed.
+sshrec_lan1_peer() {
+	[ "$1" = 192.168.1.100 ] || return 1
+	[ -d /sys/class/net/br-lan/brif/lan1 ] &&
+		[ "$(cat /sys/class/net/lan1/carrier 2>/dev/null)" = 1 ] || return 1
+	local route neighbor mac port fdb
+	route="$(ip -4 route get "$1" 2>/dev/null)" || return 1
+	printf '%s\n' "$route" | awk '
+		NR==1 { if ($1!="192.168.1.100") exit 1;
+		 for(i=2;i<=NF;i++) { if($i=="via") exit 1;
+		 if($i=="dev") { if($(i+1)!="br-lan") exit 1; d++ }
+		 if($i=="src") { if($(i+1)!="192.168.1.1") exit 1; s++ } }
+		 ok=(d==1 && s==1) } END { exit !ok }' || return 1
+	neighbor="$(ip -4 neigh show dev br-lan 2>/dev/null)" || return 1
+	mac="$(printf '%s\n' "$neighbor" | awk '
+		$1=="192.168.1.100" { n++; for(i=2;i<NF;i++) if($i=="lladdr") { m=$(i+1); k++ }
+		 if($NF !~ /^(REACHABLE|STALE|DELAY|PROBE)$/) bad=1 }
+		END { if(n!=1 || k!=1 || bad) exit 1; print tolower(m) }')" || return 1
+	case "$mac" in ??:??:??:??:??:??) ;; *) return 1 ;; esac
+	case "$mac" in *[!0-9a-f:]*) return 1 ;; esac
+	mac="$(printf '%s' "$mac" | tr -d ':')" || return 1
+	[ "${#mac}" = 12 ] || return 1
+	port="$(cat /sys/class/net/lan1/brport/port_no 2>/dev/null)" || return 1
+	case "$port" in 0x*) port="${port#0x}" ;; *) return 1 ;; esac
+	case "$port" in ''|*[!0-9a-fA-F]*) return 1 ;; esac
+	[ "${#port}" -le 4 ] || return 1
+	port="$(printf '%d' "0x$port")" || return 1
+	[ "$port" -gt 0 ] || return 1
+	# Read a bounded snapshot. Reject a full/truncated or ambiguous table.
+	fdb="$(hexdump -v -n 16384 -e '16/1 "%02x " "\n"' /sys/class/net/br-lan/brforward 2>/dev/null)" || return 1
+	printf '%s\n' "$fdb" | awk -v mac="$mac" -v port="$port" '
+		function hex(s) { return 16*(index("0123456789abcdef",substr(s,1,1))-1)+index("0123456789abcdef",substr(s,2,1))-1 }
+		NF!=16 { bad=1; next }
+		$1 $2 $3 $4 $5 $6 == mac { n++; if($8=="00" && hex($7)+256*hex($13)==port) good++ }
+		END { exit !(NR<1024 && !bad && n==1 && good==1) }'
+}
+
 sshrec_uptime() {
 	local now rest
 	read -r now rest < /proc/uptime || return 1

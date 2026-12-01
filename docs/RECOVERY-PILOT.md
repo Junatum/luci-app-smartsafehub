@@ -130,3 +130,7 @@ pilot_ssh "status $SESSION"
 ## 5. Phase 3 승인 조건
 
 위 시험과 실제 이미지 크기 검증을 모두 통과한 뒤에만 Installer 인증/네트워크 트랜잭션/복원 세션 연동을 시작합니다. 이 문서는 Phase 2 실행 지침이며 통과 기록이 아닙니다. Installer 1.1.6의 수동 백업 동작은 이 패치에서 수정하지 않습니다. 실물에서 부팅 및 키 검증이 실패하면 표식 없이 재빌드하고 설계를 보강합니다.
+
+## Restore release candidate (0.2.36-r8)
+
+The reported AX3000SM/macOS physical restoration on r6 succeeded with a manually configured PC address. DHCP-only restoration and immediate cancellation remain to be physically verified. r8 removes the key display and generic RPC. The dedicated read-only CGI requires the fixed installer source, factory LAN address, direct route, resolved neighbor and learned bridge FDB entry on LAN1. It requires a configured root password, matching Pilot ROM, correct model and existing root-owned key validation; destructive restoration separately requires the Restore marker. Only public data travels over HTTP; the password is sent over pinned SSH. The HTTP bootstrap is not independent attestation; the operator must directly cable LAN1 and isolate all other networks. Missing or ambiguous FDB evidence fails closed. It never arms recovery or discloses the private key. The Installer still pins SSH and asks for deletion consent. No marker is included in the normal package. Rebuild a restricted beta ROM before testing the r8 recovery changes. The manual WPS/RESET paths remain available.
