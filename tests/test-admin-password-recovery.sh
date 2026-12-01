@@ -242,8 +242,7 @@ run_helper request
 [ ! -e "$STATE_DIR/password-recovery" ] || fail 'already-empty root password must not create a recovery marker'
 [ ! -e "$TMP_DIR/rebooted" ] || fail 'already-empty root password must not force another reboot'
 
-# The public recovery bridge must remain inert outside a physical recovery
-# state and, while recovery is active, issue only a narrow short-lived ubus
+# Factory setup and physical recovery share a narrow short-lived ubus
 # session instead of an automatically authenticated root session.
 BRIDGE_MARKER="$TMP_DIR/bridge-password-recovery"
 BRIDGE_SHADOW="$TMP_DIR/bridge-shadow"
@@ -259,7 +258,14 @@ case "$2" in
 	session)
 		case "$3" in
 			create) printf '{"ubus_rpc_session":"%s"}\n' "$MOCK_BRIDGE_SID" ;;
-			grant|destroy) printf '{}\n' ;;
+			grant)
+				[ "${MOCK_BRIDGE_GRANT_FAIL:-0}" = 0 ] || exit 5
+				if [ "${MOCK_BRIDGE_CONFIGURE_DURING_GRANT:-0}" = 1 ]; then
+					printf 'root:$6$newhash:20000:0:99999:7:::\n' > "$MOCK_BRIDGE_SHADOW"
+				fi
+				printf '{}\n'
+				;;
+			destroy) printf '{}\n' ;;
 			*) exit 3 ;;
 		esac
 		;;
@@ -277,12 +283,13 @@ EOF_JSONFILTER
 chmod +x "$MOCK_BIN/jsonfilter"
 
 run_bridge() {
-	REQUEST_METHOD=GET \
+	REQUEST_METHOD="${BRIDGE_METHOD:-GET}" \
 	SMARTSAFEHUB_RECOVERY_MARKER="$BRIDGE_MARKER" \
 	SMARTSAFEHUB_RECOVERY_SHADOW_FILE="$BRIDGE_SHADOW" \
 	SMARTSAFEHUB_RECOVERY_UBUS_BIN="$MOCK_BIN/ubus" \
 	SMARTSAFEHUB_RECOVERY_JSONFILTER_BIN="$MOCK_BIN/jsonfilter" \
 	MOCK_BRIDGE_CALLS="$BRIDGE_CALLS" \
+	MOCK_BRIDGE_SHADOW="$BRIDGE_SHADOW" \
 	MOCK_BRIDGE_SID="$BRIDGE_SID" \
 	"$RECOVERY_BRIDGE"
 }
@@ -291,9 +298,13 @@ printf 'root::20000:0:99999:7:::\n' > "$BRIDGE_SHADOW"
 rm -f "$BRIDGE_MARKER"
 : > "$BRIDGE_CALLS"
 bridge_output="$(run_bridge)"
-printf '%s\n' "$bridge_output" | grep -Fq '{"active":false}' || \
-	fail 'recovery bridge must stay inactive without a physical recovery marker'
-[ ! -s "$BRIDGE_CALLS" ] || fail 'inactive recovery bridge must not create an ubus session'
+printf '%s\n' "$bridge_output" | grep -Fq "{\"active\":true,\"sessionId\":\"$BRIDGE_SID\"}" || \
+	fail 'factory-default empty password must allow direct initial setup without a recovery marker'
+# Compare the full grant against a fixed allowlist, not just substrings.
+expected_grant="call session grant {\"ubus_rpc_session\":\"$BRIDGE_SID\",\"scope\":\"ubus\",\"objects\":[[\"smartsafehub\",\"system_root_password_status\"],[\"smartsafehub\",\"system_root_password_set\"]]}"
+[ "$(sed -n '2p' "$BRIDGE_CALLS")" = "$expected_grant" ] || \
+	fail 'factory setup session must have exactly the two setup RPC permissions'
+[ "$(wc -l < "$BRIDGE_CALLS" | tr -d ' ')" = 2 ] || fail 'factory setup must not create extra permissions or sessions'
 
 : > "$BRIDGE_MARKER"
 printf 'root:$6$configured:20000:0:99999:7:::\n' > "$BRIDGE_SHADOW"
@@ -319,6 +330,36 @@ grep -Fq '["smartsafehub","system_root_password_set"]' "$BRIDGE_CALLS" || \
 if grep -Eq 'system_root_password_change|\["smartsafehub","\*"\]|session login' "$BRIDGE_CALLS"; then
 	fail 'recovery session must not receive broader administrator access'
 fi
+
+# Configured, locked, malformed and missing root entries must all fail closed,
+# including outside physical recovery. Do not issue any ubus calls.
+rm -f "$BRIDGE_MARKER"
+for shadow_line in 'root:$6$configured:20000:0:99999:7:::' 'root:!:20000:0:99999:7:::' 'root:*:20000:0:99999:7:::' 'root:' 'root' 'nobody::20000:0:99999:7:::'; do
+	printf '%s\n' "$shadow_line" > "$BRIDGE_SHADOW"
+	: > "$BRIDGE_CALLS"
+	bridge_output="$(run_bridge)"
+	printf '%s\n' "$bridge_output" | grep -Fq '{"active":false}' || fail 'non-empty or invalid shadow must not permit initial setup'
+	[ ! -s "$BRIDGE_CALLS" ] || fail 'invalid initial setup state must not create a session'
+done
+rm -f "$BRIDGE_SHADOW"
+bridge_output="$(run_bridge)"
+printf '%s\n' "$bridge_output" | grep -Fq '{"active":false}' || fail 'unavailable shadow must fail closed'
+[ ! -s "$BRIDGE_CALLS" ] || fail 'missing shadow must not create a session'
+
+printf 'root::20000:0:99999:7:::\n' > "$BRIDGE_SHADOW"
+: > "$BRIDGE_CALLS"
+bridge_output="$(BRIDGE_METHOD=POST run_bridge)"
+printf '%s\n' "$bridge_output" | grep -Fq '405 Method Not Allowed' || fail 'setup bridge must reject POST'
+[ ! -s "$BRIDGE_CALLS" ] || fail 'rejected method must not create a session'
+
+bridge_output="$(MOCK_BRIDGE_GRANT_FAIL=1 run_bridge)"
+printf '%s\n' "$bridge_output" | grep -Fq '503 Service Unavailable' || fail 'failed grant must not return a setup session'
+grep -Fq "session destroy {\"ubus_rpc_session\":\"$BRIDGE_SID\"}" "$BRIDGE_CALLS" || fail 'failed grant must destroy its session'
+
+: > "$BRIDGE_CALLS"
+bridge_output="$(MOCK_BRIDGE_CONFIGURE_DURING_GRANT=1 run_bridge)"
+printf '%s\n' "$bridge_output" | grep -Fq '{"active":false}' || fail 'password set during session creation must stop setup'
+grep -Fq "session destroy {\"ubus_rpc_session\":\"$BRIDGE_SID\"}" "$BRIDGE_CALLS" || fail 'superseded setup session must be destroyed'
 
 grep -Fq 'Reset 버튼을 5~9초' "$FEATURES" || \
 	fail 'FEATURES must document the physical administrator password recovery window'

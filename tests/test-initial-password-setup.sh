@@ -9,6 +9,7 @@ ACL="$ROOT_DIR/root/usr/share/rpcd/acl.d/luci-app-smartsafehub.json"
 LOGIN="$ROOT_DIR/frontend/src/login/LoginApp.tsx"
 SESSION="$ROOT_DIR/frontend/src/auth/session.ts"
 ENTRY="$ROOT_DIR/frontend/src/app/AuthenticatedEntry.tsx"
+MAIN="$ROOT_DIR/frontend/src/main.tsx"
 SETUP_PAGE="$ROOT_DIR/frontend/src/pages/InitialPasswordSetupPage.tsx"
 SETUP_API="$ROOT_DIR/frontend/src/api/initialSetup.ts"
 PASSWORD_UTIL="$ROOT_DIR/frontend/src/utils/password.ts"
@@ -20,7 +21,7 @@ fail() {
 	exit 1
 }
 
-for file in "$RPC_ENTRY" "$SECURITY_MODULE" "$ACL" "$LOGIN" "$SESSION" "$ENTRY" "$SETUP_PAGE" "$SETUP_API" "$PASSWORD_UTIL" "$STYLES" "$FEATURES"; do
+for file in "$RPC_ENTRY" "$SECURITY_MODULE" "$ACL" "$LOGIN" "$SESSION" "$ENTRY" "$MAIN" "$SETUP_PAGE" "$SETUP_API" "$PASSWORD_UTIL" "$STYLES" "$FEATURES"; do
 	[ -f "$file" ] || fail "missing initial password setup file: ${file#$ROOT_DIR/}"
 done
 
@@ -67,6 +68,17 @@ grep -Fq "'SYSTEM_ROOT_PASSWORD_REQUIRED'" "$RPC_ENTRY" || \
 	fail 'SmartSafeHub RPC entry must expose the initial password security gate'
 [ "$(grep -Fc 'call: require_root_password(function(request)' "$RPC_ENTRY")" -ge 20 ] || \
 	fail 'normal SmartSafeHub management RPCs must remain behind the root password gate'
+
+# The initial password setter must serialize asynchronous writes from multiple
+# setup sessions and release the guard after completion or failure to start.
+grep -Fq 'if (initial_password_pending)' "$SECURITY_MODULE" || fail 'concurrent setup must be rejected'
+grep -Fq 'initial_password_pending = true;' "$SECURITY_MODULE" || fail 'setup must acquire its pending guard before deferring the password write'
+[ "$(grep -Fc 'initial_password_pending = false;' "$SECURITY_MODULE")" -eq 3 ] || fail 'pending guard must be initialized and released on both write paths'
+
+# Restricted entry sessions can never mount the normal management application.
+grep -Fq 'renderAuthenticated(host, mountPoint, setupSessionId, true);' "$MAIN" || fail 'factory setup must use a setup-only entry'
+grep -Fq 'if (status.configured && onSetupUnavailable)' "$ENTRY" || fail 'a setup-only session must return to login if the password was configured concurrently'
+grep -Fq 'onSetupUnavailable={setupOnly ? () => renderLogin(host, mountPoint) : undefined}' "$MAIN" || fail 'restricted entry must return to login rather than mounting App'
 
 # The factory-default root account can authenticate with an empty password. The
 # login form must therefore allow that one case so the authenticated setup gate
