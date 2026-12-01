@@ -64,8 +64,38 @@ write_metadata "$valid"
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000sm",build_id:"20260913T070000Z-abcdef123456"}'
 (export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.schema==3 and .storage=="persistent"')
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '400 Bad Request' '.error=="schema"')
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=5; expect '400 Bad Request' '.error=="schema"')
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.schema==4 and .storage=="persistent"')
 cp "$TMP/mounts" "$TMP/good"
+# Known missing data volume is distinguished from arbitrary RAM or corruption.
+mv "$TMP/sys/ubi/ubi0_2" "$TMP/data-volume"
+for entry in 0:kernel 1:rootfs 3:kernel2 4:rootfs2; do
+ vol="$TMP/sys/ubi/ubi0_${entry%:*}";mkdir "$vol"
+ printf '%s\n' "${entry#*:}" > "$vol/name"
+ printf 'dynamic\n' > "$vol/type";printf '0\n' > "$vol/corrupted";printf '0\n' > "$vol/upd_marker"
+done
+printf '704\n' > "$TMP/sys/ubi/ubi0/avail_eraseblocks"
+cat > "$TMP/mounts" <<'MOUNTS'
+/dev/root /rom squashfs ro 0 0
+tmpfs /tmp/root tmpfs rw 0 0
+overlayfs:/tmp/root / overlay rw,lowerdir=/,upperdir=/tmp/root/upper,workdir=/tmp/root/work 0 0
+MOUNTS
+cp "$TMP/mounts" "$TMP/init-mounts"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage=="factory_pending"')
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="volatile"')
+expect '503 Service Unavailable' '.error=="unavailable"'
+for setting in ubi0_4/name:rootfs_data ubi0_4/corrupted:1 ubi0_4/upd_marker:1 ubi0_4/type:static ubi0/avail_eraseblocks:1 ubi0/ro_mode:1; do
+ f="$TMP/sys/ubi/${setting%:*}";old="$(cat "$f")";printf '%s\n' "${setting#*:}" > "$f"
+ (export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+ printf '%s\n' "$old" > "$f"
+done
+mkdir "$TMP/sys/ubi/ubi0_5"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+rmdir "$TMP/sys/ubi/ubi0_5"
+cp "$TMP/good" "$TMP/init-mounts"
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+mv "$TMP/data-volume" "$TMP/sys/ubi/ubi0_2"
+cp "$TMP/good" "$TMP/mounts"
 printf '%s\n' 'tmpfs /tmp/root tmpfs rw 0 0' > "$TMP/mounts"
 (export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="volatile"')
 expect '503 Service Unavailable' '.error=="unavailable"'
