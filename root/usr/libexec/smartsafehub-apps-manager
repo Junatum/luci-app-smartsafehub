@@ -457,6 +457,27 @@ local_package_arch() {
  case "$native" in aarch64_cortex-a53|mipsel_24kc|x86_64) printf '%s\n' "$native";; esac
 }
 
+# New static apps may only launch their own top-level directory. This list
+# reserves router administration paths, not a list of allowed apps.
+static_app_id() {
+ valid_id "$1" || return 1
+ case "$1" in cgi-bin|luci-static|luci|ubus|smartsafehub) return 1;; esac
+}
+
+static_app_ready() {
+ (
+  static_app_id "$1" && valid_package "$2" || return 1
+  web_root="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}"
+  entry="$web_root/$1/index.html"
+  # New apps must own their own entry point; merely having a file left by
+  # another package or a symlink to a router page is not enough.
+  [ -d "$web_root/$1" ] && [ ! -L "$web_root/$1" ] &&
+   [ -f "$entry" ] && [ -r "$entry" ] && [ ! -L "$entry" ] || return 1
+  list="${SMARTSAFEHUB_APPS_PACKAGE_LIST_DIR:-/lib/apk/packages}/$2.list"
+  [ -f "$list" ] && [ ! -L "$list" ] && grep -Fxq "/www/$1/index.html" "$list"
+ )
+}
+
 # Web UI is never considered ready based only on the daemon package.
 # Network usage is explicitly known to require a separate LuCI package.
 # Other apps opt in via an approved web_ui.package that is also in their
@@ -464,8 +485,16 @@ local_package_arch() {
 web_ui_package() {
  id="$1"; idx="$2"
  if [ "$id" = network-usage-monitor ]; then
-  printf '%s\n' luci-app-nlbwmon
-  return 0
+  # Preserve older catalogs without web_ui; explicit disabled/invalid routes fail closed.
+  kind="$(field "$CATALOG" "@.apps[$idx].web_ui.type")"
+  if [ -n "$kind" ]; then
+   [ "$kind" = luci ] || return 1
+   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = /cgi-bin/luci/admin/services/nlbw/display ] || return 1
+   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.package")" = luci-app-nlbwmon ] || return 1
+  fi
+  name=luci-app-nlbwmon
+ else
+  name="$(field "$CATALOG" "@.apps[$idx].web_ui.package")"
  fi
  if [ "$id" = travelmate ]; then
   # Only the reviewed Travelmate LuCI route may be launched.
@@ -495,10 +524,17 @@ web_ui_package() {
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = static ] || return 1
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = /retro-arcade/ ] || return 1
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.package")" = smartsafehub-app-retro-arcade ] || return 1
- elif [ "$id" != jarbis ] && [ "$id" != arcdrop ]; then
-  [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = luci ] || return 1
+ elif [ "$id" != jarbis ] && [ "$id" != arcdrop ] && [ "$id" != network-usage-monitor ]; then
+  case "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" in
+   static)
+    static_app_id "$id" || return 1
+    [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = "/$id/" ] || return 1
+    case "$name" in "$id"|"smartsafehub-app-$id") ;; *) return 1;; esac
+    ;;
+   luci) ;;
+   *) return 1;;
+  esac
  fi
- name="$(field "$CATALOG" "@.apps[$idx].web_ui.package")"
  valid_package "$name" || return 1
  p=0
  while [ "$p" -le 32 ]; do
@@ -558,7 +594,13 @@ status() {
      [ -r "${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/arcdrop/index.html" ] &&
       [ -x "${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop" ] && ui_ready=1
      ;;
-    *) ui_ready=1 ;;
+    *)
+     if [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = static ]; then
+      static_app_ready "$id" "$ui_package" && ui_ready=1
+     else
+      ui_ready=1
+     fi
+     ;;
    esac
   fi
   # Updates require reviewed exact pins. An external primary may be adopted

@@ -414,7 +414,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
                   const activeAction = pending?.appId === app.id ? pending.action : running && job?.appId === app.id ? jobAction : null;
                   const disabled = !installStatus || Boolean(statusError) || pending !== null || running || restoring;
                   const removable = managed && (installed || Boolean(state?.partial));
-                  const launchPath = installed && state?.webUiReady ? approvedAppPath(app.webUi) : null;
+                  const launchPath = installed && state?.webUiReady ? approvedAppPath(app.id, app.webUi) : null;
                   return (
                     <article
                       class={`flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${isHighlighted ? 'ssh-apps-highlight-card' : ''}`}
