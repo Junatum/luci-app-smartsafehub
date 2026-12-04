@@ -52,7 +52,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake libjson-c-dev pkg-config
+            build-essential cmake libjson-c-dev libcrypt-dev pkg-config
           git clone https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode"
           git -C "$RUNNER_TEMP/ucode" checkout --detach "$UCODE_REF"
           cmake \
@@ -66,10 +66,33 @@ jobs:
           test -x "$RUNNER_TEMP/ucode-build/ucode"
           echo "$RUNNER_TEMP/ucode-build" >> "$GITHUB_PATH"
 
+      - name: Build stock uhttpd for CGI HTTP regression tests
+        env:
+          UHTTPD_REF: 93b05e0b65d91c23c5aa8fdde378df1f174ec71d
+          LIBUBOX_REF: ff13b89e82e64cdd7853419504e51ec0c7e487e0
+        run: |
+          prefix="$RUNNER_TEMP/uhttpd-prefix"
+          git clone https://github.com/openwrt/libubox.git "$RUNNER_TEMP/libubox"
+          git -C "$RUNNER_TEMP/libubox" checkout --detach "$LIBUBOX_REF"
+          cmake -S "$RUNNER_TEMP/libubox" -B "$RUNNER_TEMP/libubox-build" \
+            -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$RUNNER_TEMP/libubox-build" --parallel
+          cmake --install "$RUNNER_TEMP/libubox-build"
+          git clone https://github.com/openwrt/uhttpd.git "$RUNNER_TEMP/uhttpd"
+          git -C "$RUNNER_TEMP/uhttpd" checkout --detach "$UHTTPD_REF"
+          cmake -S "$RUNNER_TEMP/uhttpd" -B "$RUNNER_TEMP/uhttpd-build" \
+            -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_BUILD_RPATH="$prefix/lib" \
+            -DTLS_SUPPORT=OFF -DLUA_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCODE_SUPPORT=OFF
+          cmake --build "$RUNNER_TEMP/uhttpd-build" --parallel
+          test -x "$RUNNER_TEMP/uhttpd-build/uhttpd"
+          echo "$RUNNER_TEMP/uhttpd-build" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
+
       - name: Run tests
         shell: bash
         env:
           SMARTSAFEHUB_REQUIRE_UCODE: '1'
+          SMARTSAFEHUB_REQUIRE_UHTTPD: '1'
         run: shellspec
 
   frontend:

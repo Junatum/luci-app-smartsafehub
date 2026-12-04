@@ -14,7 +14,15 @@ unavailable() { reply '503 Service Unavailable' '{"error":"unavailable"}'; }
 
 [ "${REQUEST_METHOD:-}" = GET ] || reply '405 Method Not Allowed' '{"error":"method"}'
 [ -z "${PATH_INFO:-}" ] || reply '404 Not Found' '{"error":"path"}'
-[ -z "${QUERY_STRING:-}" ] || reply '400 Bad Request' '{"error":"query"}'
+# uhttpd exports QUERY_STRING, but not arbitrary X-* headers to CGI.
+# Only these exact raw queries are accepted; no decoding or duplicate keys.
+case "${QUERY_STRING:-}" in
+	''|schema=2) schema=2 ;;
+	schema=3) schema=3 ;;
+	schema=4) schema=4 ;;
+	schema=*) reply '400 Bad Request' '{"error":"schema"}' ;;
+	*) reply '400 Bad Request' '{"error":"query"}' ;;
+esac
 # Installer uses only the factory IPv4 address. CGI exposes socket addresses,
 # not the incoming interface; the normal fw4 LAN/WAN/guest isolation must hold.
 [ "${SERVER_ADDR:-}" = 192.168.1.1 ] || deny
@@ -144,17 +152,13 @@ storage_state() {
   echo invalid
  fi
 }
-case "${HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA:-2}" in
- 2|3|4) ;;
- *) reply '400 Bad Request' '{"error":"schema"}' ;;
-esac
 storage=unknown
 [ "$code" != iptime-ax3000sm ] || storage="$(storage_state)"
-if [ "${HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA:-2}" = 4 ]; then
+if [ "$schema" = 4 ]; then
  reply '200 OK' "{\"schema\":4,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
 fi
 [ "$storage" != factory_pending ] || storage=volatile
-if [ "${HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA:-2}" = 3 ]; then
+if [ "$schema" = 3 ]; then
  reply '200 OK' "{\"schema\":3,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
 fi
 # Older clients cannot interpret storage. Do not advertise success on a RAM overlay.

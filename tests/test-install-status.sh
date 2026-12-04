@@ -63,9 +63,16 @@ valid='{"schema":1,"device_code":"iptime-ax3000sm","build_id":"20260913T070000Z-
 write_metadata "$valid"
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000sm",build_id:"20260913T070000Z-abcdef123456"}'
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.schema==3 and .storage=="persistent"')
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=5; expect '400 Bad Request' '.error=="schema"')
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.schema==4 and .storage=="persistent"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.schema==3 and .storage=="persistent"')
+(export QUERY_STRING=schema=5; expect '400 Bad Request' '.error=="schema"')
+(export QUERY_STRING=schema=4; expect '200 OK' '.schema==4 and .storage=="persistent"')
+(export QUERY_STRING=schema=2; expect '200 OK' '.schema==2')
+(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.schema==2')
+for query in 'schema=99' 'schema=' 'schema=04' 'schema=%34' 'schema=4&schema=4' 'schema=4&x=1' 'schema=4;' 'schema=4+'; do
+ (export QUERY_STRING="$query"; expect '400 Bad Request' '.error=="schema"')
+done
+python3 "$ROOT_DIR/tools/check_cgi_http.py" install-persistent "$CGI"
+
 cp "$TMP/mounts" "$TMP/good"
 # Known missing data volume is distinguished from arbitrary RAM or corruption.
 mv "$TMP/sys/ubi/ubi0_2" "$TMP/data-volume"
@@ -81,39 +88,40 @@ tmpfs /tmp/root tmpfs rw 0 0
 overlayfs:/tmp/root / overlay rw,lowerdir=/,upperdir=/tmp/root/upper,workdir=/tmp/root/work 0 0
 MOUNTS
 cp "$TMP/mounts" "$TMP/init-mounts"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage=="factory_pending"')
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="volatile"')
+(export QUERY_STRING=schema=4; expect '200 OK' '.storage=="factory_pending"')
+python3 "$ROOT_DIR/tools/check_cgi_http.py" install-pending "$CGI"
+(export QUERY_STRING=schema=3; expect '200 OK' '.storage=="volatile"')
 expect '503 Service Unavailable' '.error=="unavailable"'
 for setting in ubi0_4/name:rootfs_data ubi0_4/corrupted:1 ubi0_4/upd_marker:1 ubi0_4/type:static ubi0/avail_eraseblocks:1 ubi0/ro_mode:1; do
  f="$TMP/sys/ubi/${setting%:*}";old="$(cat "$f")";printf '%s\n' "${setting#*:}" > "$f"
- (export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+ (export QUERY_STRING=schema=4; expect '200 OK' '.storage!="factory_pending"')
  printf '%s\n' "$old" > "$f"
 done
 mkdir "$TMP/sys/ubi/ubi0_5"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+(export QUERY_STRING=schema=4; expect '200 OK' '.storage!="factory_pending"')
 rmdir "$TMP/sys/ubi/ubi0_5"
 cp "$TMP/good" "$TMP/init-mounts"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.storage!="factory_pending"')
+(export QUERY_STRING=schema=4; expect '200 OK' '.storage!="factory_pending"')
 mv "$TMP/data-volume" "$TMP/sys/ubi/ubi0_2"
 cp "$TMP/good" "$TMP/mounts"
 printf '%s\n' 'tmpfs /tmp/root tmpfs rw 0 0' > "$TMP/mounts"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="volatile"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.storage=="volatile"')
 expect '503 Service Unavailable' '.error=="unavailable"'
 cp "$TMP/good" "$TMP/mounts"
 sed 's@workdir=/overlay/work@workdir=/tmp/work@' "$TMP/good" > "$TMP/init-mounts"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.storage=="invalid"')
 cp "$TMP/good" "$TMP/init-mounts"
 printf '1\n' > "$TMP/sys/ubi/ubi0_2/corrupted"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.storage=="invalid"')
 printf '0\n' > "$TMP/sys/ubi/ubi0_2/corrupted"
 sed 's@/dev/ubi0_2@/dev/ubi0_4@' "$TMP/good" > "$TMP/mounts"
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="invalid"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.storage=="invalid"')
 cp "$TMP/good" "$TMP/mounts"
-(export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/nonexistent" HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.storage=="unknown"')
+(export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/nonexistent" QUERY_STRING=schema=3; expect '200 OK' '.storage=="unknown"')
 write_metadata '{"schema":1,"device_code":"iptime-ax3000se","build_id":"build-2"}'
 printf '%s\n' iptime,ax3000se > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000se",build_id:"build-2"}'
-(export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=3; expect '200 OK' '.schema==3 and .storage=="unknown"')
+(export QUERY_STRING=schema=3; expect '200 OK' '.schema==3 and .storage=="unknown"')
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '503 Service Unavailable' '.error=="unavailable"'
 write_metadata "$valid"

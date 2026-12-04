@@ -350,4 +350,4 @@ APK 다운로드나 빌드는 이 저장소에서 수행하지 않습니다. 기
 
 ### Installer 최초 설치 확인
 
-`GET /cgi-bin/smartsafehub-install-status` (schema 2)는 기본 LAN 주소 `192.168.1.1`에서만 동작하며 실제 보드 이름과 ROM의 `firmware.json`이 일치할 때 `device_code`, `build_id`만 반환합니다. 제품 릴리스 버전은 Hub에서 게시 시 결정되므로 Installer가 검증한 매니페스트의 build ID를 비교합니다. UCI와 overlay 파일을 신뢰하지 않으며, ROM 정보 누락 시 수동 확인으로 돌아갑니다. 요청 파라미터와 GET 이외의 요청을 거부하고 캐싱/CORS를 허용하지 않습니다. 기본 fw4 WAN/게스트 입력 차단이 전제이며, CGI는 소켓 주소와 LAN 직접 연결 역방향 경로를 검사하지만 실제 ingress 인터페이스를 제공하지 않으므로 특수 브리지/SNAT/사용자 변경 방화벽은 별도 검증 대상입니다. 자세한 인수 테스트는 [INSTALLER.md](INSTALLER.md)를 참고하세요.
+`GET /cgi-bin/smartsafehub-install-status` (schema 2)는 기본 LAN 주소 `192.168.1.1`에서만 동작하며 실제 보드 이름과 ROM의 `firmware.json`이 일치할 때 `device_code`, `build_id`만 반환합니다. 제품 릴리스 버전은 Hub에서 게시 시 결정되므로 Installer가 검증한 매니페스트의 build ID를 비교합니다. UCI와 overlay 파일을 신뢰하지 않으며, ROM 정보 누락 시 수동 확인으로 돌아갑니다. 기본 요청은 schema 2이며, `?schema=3` 또는 `?schema=4`로 저장공간 상태를 확인할 수 있습니다. 허용된 schema 외의 파라미터와 GET 이외의 요청을 거부하고 캐싱/CORS를 허용하지 않습니다. 기본 fw4 WAN/게스트 입력 차단이 전제이며, CGI는 소켓 주소와 LAN 직접 연결 역방향 경로를 검사하지만 실제 ingress 인터페이스를 제공하지 않으므로 특수 브리지/SNAT/사용자 변경 방화벽은 별도 검증 대상입니다. 자세한 인수 테스트는 [INSTALLER.md](INSTALLER.md)를 참고하세요.
