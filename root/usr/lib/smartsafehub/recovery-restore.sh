@@ -20,21 +20,41 @@ sshrec_restore_tools() {
 	[ "$found" = 1 ] || return 1
 }
 
+# These fixed labels contain no session IDs, keys, addresses or environment values.
+# Preinit has no logd yet. Console output is separate from the SSH protocol.
+sshrec_inspect_log() {
+	[ ! -c /dev/console ] || printf 'SmartSafeHub recovery inspect: %s\n' "$1" > /dev/console 2>/dev/null || :
+}
+
+sshrec_inspect_fail() {
+	sshrec_inspect_log "$1 failed"
+	printf 'RECOVERY_INSPECT_ERROR %s\n' "$1" >&2
+	return 1
+}
+
 sshrec_restore_inspect() (
-	recovery_verify_state && [ ! -e "$sshrec_ram/destructive" ] || exit 1
-	sshrec_restore_tools || exit 1
+	sshrec_inspect_log STATE
+	recovery_verify_state && [ ! -e "$sshrec_ram/destructive" ] || { sshrec_inspect_fail STATE; exit 1; }
+	sshrec_inspect_log TOOLS
+	sshrec_restore_tools || { sshrec_inspect_fail TOOLS; exit 1; }
 	local snapshot available overlay mac
-	snapshot="$(recovery_snapshot /sys)" || exit 1
+	sshrec_inspect_log LAYOUT
+	snapshot="$(recovery_snapshot /sys)" || { sshrec_inspect_fail LAYOUT; exit 1; }
 	set -- $snapshot
 	available="$1"; overlay="$2"
-	[ "$overlay" -gt 0 ] && [ "$((available + overlay))" -ge "$restore_minimum" ] || exit 1
+	[ "$overlay" -gt 0 ] && [ "$((available + overlay))" -ge "$restore_minimum" ] || { sshrec_inspect_fail SPACE; exit 1; }
 	# Only RAM writes; no flash changes or UBI deletion during inspection.
 	recovery_lock_dir="$sshrec_ram/inspect"
-	mkdir -m 700 "$recovery_lock_dir" || exit 1
-	mac="$(recovery_boot_mac)" || exit 1
+	mkdir -m 700 "$recovery_lock_dir" || { sshrec_inspect_fail RAM; exit 1; }
+	sshrec_inspect_log BOOT_MAC
+	# Use the read-only bounded query only for inspection; preparation keeps its existing engine.
+	recovery_inspect=1
+	mac="$(recovery_boot_mac)" || { sshrec_inspect_fail BOOT_MAC; exit 1; }
+	recovery_verify_state || { sshrec_inspect_fail STATE; exit 1; }
 	printf '%s\n' "$snapshot" > "$recovery_lock_dir/snapshot" &&
 		printf '%s\n' "$mac" > "$recovery_lock_dir/mac" &&
-		printf '%s\n' "$restore_minimum" > "$recovery_lock_dir/minimum" || exit 1
+		printf '%s\n' "$restore_minimum" > "$recovery_lock_dir/minimum" || { sshrec_inspect_fail RAM; exit 1; }
+	sshrec_inspect_log READY
 	printf 'RECOVERY_RESTORE_READY session=%s PREPARED available_pebs=%s released_pebs=%s boot_mac=%s\n' \
 		"$restore_session" "$((available + overlay))" "$overlay" "$mac"
 )

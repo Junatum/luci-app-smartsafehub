@@ -109,6 +109,27 @@ recovery_prepare() (
     printf 'PREPARED available_pebs=%s released_pebs=%s\n' "$new_available" "$overlay"
 )
 
+# Inspect-only fw_printenv: avoid an unbounded userspace read while holding the
+# restore command lock. If the kernel cannot terminate a blocked child, wait
+# deliberately keeps the lock held (fail closed, no automatic destructive action).
+recovery_inspect_env() (
+    local tool="$1" dir="$2" pid elapsed=0
+    "$tool" -c "$dir/fw_env.config" product_id ethaddr >"$dir/env.out" 2>"$dir/env.err" &
+    pid=$!
+    trap 'kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 1' HUP INT TERM
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$elapsed" -ge 10 ]; then
+            kill -KILL "$pid" 2>/dev/null || :
+            wait "$pid" 2>/dev/null || :
+            exit 1
+        fi
+        sleep 1
+        elapsed="$((elapsed + 1))"
+    done
+    wait "$pid" || exit 1
+    cat "$dir/env.out"
+)
+
 # Read (never write) the actual bootloader Ethernet MAC. OpenWrt's LAN MAC
 # may differ from U-Boot's ethaddr. AX3000SM's observed non-redundant environment
 # occupies one 128 KiB eraseblock in its 512 KiB u-boot-env partition.
@@ -131,7 +152,11 @@ recovery_boot_mac() (
     # A bad CRC/default environment warning is never accepted. Keep all files in RAM.
     dir="$recovery_lock_dir"
     printf '%s 0x0 0x20000 0x20000 1\n' "$envdev" > "$dir/fw_env.config" || exit 1
-    values="$("$tool" -c "$dir/fw_env.config" product_id ethaddr 2>"$dir/env.err")" || exit 1
+    if [ "${recovery_inspect:-0}" = 1 ]; then
+        values="$(recovery_inspect_env "$tool" "$dir")" || exit 1
+    else
+        values="$("$tool" -c "$dir/fw_env.config" product_id ethaddr 2>"$dir/env.err")" || exit 1
+    fi
     [ ! -s "$dir/env.err" ] || exit 1
     [ "$(printf '%s\n' "$values" | grep -c '^product_id=ax3ksm$')" = 1 ] || exit 1
     [ "$(printf '%s\n' "$values" | grep -c '^ethaddr=')" = 1 ] || exit 1

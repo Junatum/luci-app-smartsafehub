@@ -30,15 +30,36 @@ reject sshrec_dispatch "$SESSION" "inspect $SESSION 180"
 recovery_verify_state() { [ "${state:-ok}" = ok ]; }
 sshrec_restore_tools() { :; }
 recovery_snapshot() { printf '%s\n' "${snapshot:-10 647 0:kernel:dynamic:36 1:rootfs:dynamic:109}"; }
-recovery_boot_mac() { printf '%s\n' B0-38-6C-02-35-48; }
+# The actual bounded helper must preserve stdout and return failure on tool errors.
+mkdir "$TMP/env"
+printf '#!/bin/sh\nprintf "product_id=ax3ksm\\nethaddr=B0:38:6C:02:35:48\\n"\n' > "$TMP/env/tool"
+chmod +x "$TMP/env/tool"
+recovery_inspect_env "$TMP/env/tool" "$TMP/env" | grep -q '^product_id=ax3ksm$' || fail env_read
+printf '#!/bin/sh\nexit 1\n' > "$TMP/env/tool"
+reject recovery_inspect_env "$TMP/env/tool" "$TMP/env"
+# Test timeout without waiting ten real seconds; the synthetic child only sleeps.
+printf '#!/bin/sh\nexec sleep 60\n' > "$TMP/env/tool"
+(sleep() { :; }; reject recovery_inspect_env "$TMP/env/tool" "$TMP/env")
+sshrec_inspect_log() { printf '%s\n' "$1" >> "$TMP/stages"; }
+recovery_boot_mac() { [ "${mac_read:-ok}" = ok ] || return 1; printf '%s\n' B0-38-6C-02-35-48; }
 recovery_entry() { [ -f "$sshrec_ram/destructive" ] || fail missing_latch; : > "$TMP/deleted"; [ "${remove:-ok}" = ok ]; }
 reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 180"
 reject sshrec_restore_dispatch "$SESSION" "inspect $OTHER 180"
 reject sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180;reboot"
-reject sshrec_restore_dispatch "$SESSION" "inspect $SESSION 880"
+if sshrec_restore_dispatch "$SESSION" "inspect $SESSION 880" >"$TMP/inspect.out" 2>"$TMP/inspect.err"; then fail insufficient_space; fi
+grep -qx 'RECOVERY_INSPECT_ERROR SPACE' "$TMP/inspect.err" || fail inspect_error
+[ ! -e "$sshrec_ram/destructive" ] || fail inspect_latch
 reject sshrec_restore_dispatch "$SESSION" "inspect $SESSION 0180"
+mac_read=failed
+if sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180" >"$TMP/inspect.out" 2>"$TMP/inspect.err"; then fail mac_failure; fi
+grep -qx 'RECOVERY_INSPECT_ERROR BOOT_MAC' "$TMP/inspect.err" || fail mac_error
+[ ! -e "$sshrec_ram/destructive" ] && [ ! -e "$TMP/deleted" ] || fail mac_latch
+reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 180"
+# Simulate the next fresh RAM session, never retry inspect in the same one.
+rm -rf "$sshrec_ram"; mkdir "$sshrec_ram"; mac_read=ok
 sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180" | grep -q '^RECOVERY_RESTORE_READY session=.* PREPARED available_pebs=657 released_pebs=647 boot_mac=B0-38-6C-02-35-48$' || fail inspect
 [ ! -e "$TMP/deleted" ] && [ ! -e "$sshrec_ram/destructive" ] || fail readonly
+grep -qx BOOT_MAC "$TMP/stages" &&grep -qx READY "$TMP/stages" || fail inspect_stages
 reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 181"
 state=expired; reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 180"; state=ok
 snapshot='11 647 0:kernel:dynamic:36 1:rootfs:dynamic:109'; reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 180"; unset snapshot
