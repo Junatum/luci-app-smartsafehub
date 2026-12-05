@@ -82,6 +82,28 @@ recovery_remove_overlay() {
     "$recovery_tool" /dev/ubi0 -N rootfs_data >&2
 }
 
+# AX3000SM OEM trial: fixed model policy, never supplied by the client.
+# Creating an empty dynamic UBI volume leaves filesystem initialization to OEM.
+recovery_oem_reserved=0
+recovery_oem_log() {
+    [ ! -c /dev/console ] || printf 'SmartSafeHub OEM storage: %s\n' "$1" > /dev/console 2>/dev/null || :
+}
+recovery_find_create_tool() {
+    recovery_create_tool=''
+    for tool in /usr/sbin/ubimkvol /sbin/ubimkvol /usr/bin/ubimkvol /bin/ubimkvol; do
+        if [ -x "$tool" ]; then recovery_create_tool="$tool"; break; fi
+    done
+    [ -n "$recovery_create_tool" ]
+}
+recovery_create_oem() {
+    "$recovery_create_tool" /dev/ubi0 -n 2 -N rootfs_data -s 33648640 -t dynamic >&2
+}
+recovery_free_after() {
+    # Existing minimum is the conservative transport bound, IN ADDITION to OEM reserve.
+    [ "$(( $1 + $2 ))" -ge "$(( $3 + recovery_oem_reserved ))" ] || return 1
+    printf '%s\n' "$(( $1 + $2 - recovery_oem_reserved ))"
+}
+
 # Inputs are a sysfs root and procfs root; tests substitute fixtures, never the CLI.
 recovery_prepare() (
     sys="$1"; proc="$2"; minimum="$3"
@@ -90,10 +112,11 @@ recovery_prepare() (
     set -- $before
     available="$1"; overlay="$2"; shift 2; preserved="$*"
     [ "$overlay" -gt 0 ] || { recovery_error OVERLAY_ABSENT_NO_RECEIPT; exit 1; }
-    [ "$((available + overlay))" -ge "$minimum" ] || { recovery_error INSUFFICIENT_SPACE; exit 1; }
+    recovery_free_after "$available" "$overlay" "$minimum" >/dev/null || { recovery_error INSUFFICIENT_SPACE; exit 1; }
+    if [ "$recovery_oem_reserved" -gt 0 ]; then recovery_find_create_tool || { recovery_error UBIMKVOL_MISSING; exit 1; }; fi
     recovery_mount_safe "$proc" || { recovery_error OVERLAY_OR_ROOT_UNSAFE; exit 1; }
     sync || exit 1
-    # Recheck immediately before the only destructive operation.
+    # Recheck immediately before removing the old volume.
     [ "$(recovery_snapshot "$sys")" = "$before" ] && recovery_mount_safe "$proc" || exit 1
     # Automatic wrapper supplies a live authenticated state check at the final boundary.
     if [ "${recovery_auto:-}" = 1 ]; then recovery_verify_state || exit 1; fi
@@ -106,7 +129,28 @@ recovery_prepare() (
         [ "$new_available" -ge "$((available + overlay))" ] && [ "$new_available" -ge "$minimum" ] || {
         recovery_error POSTCHECK_FAILED; exit 1;
     }
-    printf 'PREPARED available_pebs=%s released_pebs=%s\n' "$new_available" "$overlay"
+    if [ "$recovery_oem_reserved" -gt 0 ]; then
+        # No mount, mkfs, or raw flash write; only recreate the named volume.
+        # The destructive latch is already held. A failure must not be retried.
+        [ "$new_available" -ge "$((minimum + recovery_oem_reserved))" ] &&
+            recovery_mount_safe "$proc" && [ "$(recovery_snapshot "$sys")" = "$after" ] || exit 1
+        if [ "${recovery_auto:-}" = 1 ]; then recovery_verify_state || exit 1; fi
+        recovery_oem_log CREATE
+        recovery_create_oem || { recovery_oem_log CREATE_FAILED; recovery_error OEM_CREATE_FAILED; exit 1; }
+        sync || exit 1
+        final="$(recovery_snapshot "$sys")" || { recovery_error OEM_POSTCHECK_FAILED; exit 1; }
+        set -- $final
+        final_available="$1"; final_overlay="$2"; shift 2
+        [ "$final_overlay" = "$recovery_oem_reserved" ] && [ "$*" = "$preserved" ] &&
+            [ "$final_available" -eq "$((new_available - recovery_oem_reserved))" ] &&
+            [ "$final_available" -ge "$minimum" ] && recovery_mount_safe "$proc" || {
+            recovery_error OEM_POSTCHECK_FAILED; exit 1;
+        }
+        recovery_oem_log READY
+        printf 'PREPARED available_pebs=%s released_pebs=%s oem_reserved_pebs=%s\n' "$final_available" "$overlay" "$final_overlay"
+    else
+        printf 'PREPARED available_pebs=%s released_pebs=%s\n' "$new_available" "$overlay"
+    fi
 )
 
 # Inspect-only fw_printenv: avoid an unbounded userspace read while holding the

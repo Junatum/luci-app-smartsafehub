@@ -50,6 +50,7 @@ if sshrec_restore_dispatch "$SESSION" "inspect $SESSION 880" >"$TMP/inspect.out"
 grep -qx 'RECOVERY_INSPECT_ERROR SPACE' "$TMP/inspect.err" || fail inspect_error
 [ ! -e "$sshrec_ram/destructive" ] || fail inspect_latch
 reject sshrec_restore_dispatch "$SESSION" "inspect $SESSION 0180"
+reject sshrec_restore_dispatch "$SESSION" "inspect $SESSION 393"
 mac_read=failed
 if sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180" >"$TMP/inspect.out" 2>"$TMP/inspect.err"; then fail mac_failure; fi
 grep -qx 'RECOVERY_INSPECT_ERROR BOOT_MAC' "$TMP/inspect.err" || fail mac_error
@@ -57,7 +58,7 @@ grep -qx 'RECOVERY_INSPECT_ERROR BOOT_MAC' "$TMP/inspect.err" || fail mac_error
 reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 180"
 # Simulate the next fresh RAM session, never retry inspect in the same one.
 rm -rf "$sshrec_ram"; mkdir "$sshrec_ram"; mac_read=ok
-sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180" | grep -q '^RECOVERY_RESTORE_READY session=.* PREPARED available_pebs=657 released_pebs=647 boot_mac=B0-38-6C-02-35-48$' || fail inspect
+sshrec_restore_dispatch "$SESSION" "inspect $SESSION 180" | grep -q '^RECOVERY_RESTORE_READY session=.* PREPARED available_pebs=392 released_pebs=647 oem_reserved_pebs=265 boot_mac=B0-38-6C-02-35-48$' || fail inspect
 [ ! -e "$TMP/deleted" ] && [ ! -e "$sshrec_ram/destructive" ] || fail readonly
 grep -qx BOOT_MAC "$TMP/stages" &&grep -qx READY "$TMP/stages" || fail inspect_stages
 reject sshrec_restore_dispatch "$SESSION" "prepare $SESSION 181"
@@ -92,4 +93,49 @@ rm -rf "$sshrec_ram"; mkdir "$sshrec_ram"; mkdir "$sshrec_ram/command.lock"
 if wait "$guard_pid"; then fail race_reboot_allowed; else [ "$?" = 77 ] || fail race_status; fi
 [ ! -e "$sshrec_ram/active" ] || fail race_active
 [ ! -e "$ROOT/root/usr/share/smartsafehub/recovery-restore-v1" ] || fail marker_shipped
+# Test the actual shared engine in an isolated subshell with mocked hardware.
+(
+    . "$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh"
+    recovery_oem_reserved=265
+    recovery_auto=1
+    preserved='0:kernel:dynamic:36 1:rootfs:dynamic:52 3:kernel2:dynamic:31 4:rootfs2:dynamic:32'
+    phase="$TMP/phase"; calls="$TMP/calls"
+    recovery_snapshot() {
+        case "$(cat "$phase")" in
+            before) printf '439 265 %s\n' "$preserved" ;;
+            removed) printf '704 0 %s\n' "$preserved" ;;
+            created) printf '439 265 %s\n' "$preserved" ;;
+            wrong) printf '438 266 %s\n' "$preserved" ;;
+        esac
+    }
+    recovery_mount_safe() { [ "${unsafe:-0}" = 0 ]; }
+    recovery_verify_state() { :; }
+    recovery_find_create_tool() { [ "${missing:-0}" = 0 ]; }
+    sync() { :; }
+    recovery_remove_overlay() { echo remove >> "$calls"; echo removed > "$phase"; }
+    recovery_create_oem() {
+        echo create >> "$calls"
+        [ "${create_fail:-0}" = 0 ] || return 1
+        echo "${created_state:-created}" > "$phase"
+    }
+    fresh() { echo before > "$phase"; : > "$calls"; }
+    fresh
+    [ "$(recovery_prepare /unused /unused 177)" = 'PREPARED available_pebs=439 released_pebs=265 oem_reserved_pebs=265' ] || fail oem_receipt
+    [ "$(cat "$calls")" = "$(printf 'remove\ncreate')" ] || fail oem_order
+    fresh; reject recovery_prepare /unused /unused 440
+    [ ! -s "$calls" ] || fail oem_insufficient_mutated
+    fresh; missing=1; reject recovery_prepare /unused /unused 177; missing=0
+    [ ! -s "$calls" ] || fail oem_missing_tool_mutated
+    fresh; unsafe=1; reject recovery_prepare /unused /unused 177; unsafe=0
+    [ ! -s "$calls" ] || fail oem_mounted_mutated
+    fresh; create_fail=1; reject recovery_prepare /unused /unused 177; create_fail=0
+    [ "$(cat "$phase")" = removed ] || fail oem_create_fail
+    fresh; created_state=wrong; reject recovery_prepare /unused /unused 177; unset created_state
+    [ "$(cat "$phase")" = wrong ] || fail oem_wrong_size
+    # Check exact argument vector without invoking a UBI tool.
+    . "$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh"
+    recovery_create_tool=mock_create
+    mock_create() { [ "$*" = '/dev/ubi0 -n 2 -N rootfs_data -s 33648640 -t dynamic' ]; }
+    recovery_create_oem || fail oem_args
+)
 echo 'PASS: restore protocol gate, inspection, session/minimum/snapshot binding, failed attempt latch, expiry and cancel guard'
