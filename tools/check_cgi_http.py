@@ -35,7 +35,9 @@ def check(mode, cgi):
         if install:
             env_names += ["LAN_JSON", "ROUTE", "SMARTSAFEHUB_INSTALL_ROM_FILE",
                           "SMARTSAFEHUB_INSTALL_BOARD_FILE", "SMARTSAFEHUB_INSTALL_MOUNTS",
-                          "SMARTSAFEHUB_INSTALL_INIT_MOUNTS", "SMARTSAFEHUB_INSTALL_SYS"]
+                          "SMARTSAFEHUB_INSTALL_INIT_MOUNTS", "SMARTSAFEHUB_INSTALL_SYS",
+                          "SMARTSAFEHUB_INSTALL_DEV", "SMARTSAFEHUB_INSTALL_FW_PRINTENV",
+                          "SMARTSAFEHUB_INSTALL_ACTIVE_FILE"]
         else:
             env_names += ["KEY"]
         exports = "\n".join(f"export {name}={shlex.quote(os.environ[name])}" for name in env_names)
@@ -86,6 +88,9 @@ def check(mode, cgi):
 
                 if install:
                     persistent = mode == "install-persistent"
+                    request("?schema=5", 200, {"schema": 5, "storage": "persistent" if persistent else "factory_pending",
+                                                "bootloader_mac": "b0:38:6c:02:35:48", "lan_mac": "b0:38:6c:02:35:4b"})
+                    request("?schema=5", 403, {"error": "forbidden"}, headers={"Host": "example.com"})
                     request("?schema=4", 200, {"schema": 4, "storage": "persistent" if persistent else "factory_pending"})
                     request("?schema=3", 200, {"schema": 3, "storage": "persistent" if persistent else "volatile"})
                     for query in ("", "?schema=2"):

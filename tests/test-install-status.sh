@@ -7,6 +7,10 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [ -x "$CGI" ] || fail 'CGI must be executable'
+IDENTITY_CGI="$ROOT_DIR/root/www/cgi-bin/smartsafehub-install-identity"
+[ -x "$IDENTITY_CGI" ] || fail 'identity CGI must be executable'
+grep -Fxq 'exec /rom/www/cgi-bin/smartsafehub-install-status' "$IDENTITY_CGI" || fail 'identity CGI must execute the ROM version'
+QUERY_STRING=schema=4 "$IDENTITY_CGI" | grep -q '400 Bad Request' || fail 'identity CGI must reject legacy query'
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/ubus" <<'STUB'
 #!/bin/sh
@@ -41,7 +45,13 @@ export LAN_JSON='{"up":true,"l3_device":"br-lan","ipv4-address":[{"address":"192
 export ROUTE='192.168.1.2 dev br-lan src 192.168.1.1 uid 0'
 write_metadata() { printf '%s\n' "$1" > "$SMARTSAFEHUB_INSTALL_ROM_FILE"; }
 expect() {
- "$CGI" > "$TMP/out"
+ rm -f "$TMP/fw-env-config-path"
+ "$CGI" > "$TMP/out" 2> "$TMP/cgi.err" || fail "CGI failed: $(cat "$TMP/cgi.err")"
+ [ ! -s "$TMP/cgi.err" ] || fail "unexpected CGI stderr: $(cat "$TMP/cgi.err")"
+ if [ -f "$TMP/fw-env-config-path" ]; then
+  config_path="$(cat "$TMP/fw-env-config-path")"
+  [ ! -e "${config_path%/*}" ] || fail "U-Boot temporary directory was not removed: ${config_path%/*}"
+ fi
  tr -d '\r' < "$TMP/out" > "$TMP/response"
  grep -Fxq "Status: $1" "$TMP/response" || fail "expected $1: $(cat "$TMP/response")"
  grep -Fxq 'Cache-Control: no-store, max-age=0' "$TMP/response" || fail 'missing cache policy'
@@ -64,7 +74,41 @@ write_metadata "$valid"
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000sm",build_id:"20260913T070000Z-abcdef123456"}'
 (export QUERY_STRING=schema=3; expect '200 OK' '.schema==3 and .storage=="persistent"')
-(export QUERY_STRING=schema=5; expect '400 Bad Request' '.error=="schema"')
+(export QUERY_STRING=schema=5; expect '503 Service Unavailable' '.error=="unavailable"')
+mkdir -p "$TMP/sys/net/br-lan" "$TMP/sys/mtd/mtd1" "$TMP/dev"
+printf 'b0:38:6c:02:35:4b\n' > "$TMP/sys/net/br-lan/address"
+printf 'u-boot-env\n' > "$TMP/sys/mtd/mtd1/name"
+printf '524288\n' > "$TMP/sys/mtd/mtd1/size"
+printf '131072\n' > "$TMP/sys/mtd/mtd1/erasesize"
+ln -s /dev/null "$TMP/dev/mtd1"
+cat > "$TMP/bin/fw_printenv" <<'STUB'
+#!/bin/sh
+[ "$1" = -c ] && [ "$3" = product_id ] && [ "$4" = ethaddr ] || exit 1
+[ "$(cat "$2")" = "$SMARTSAFEHUB_INSTALL_DEV/mtd1 0x0 0x20000 0x20000 1" ] || exit 1
+if [ -n "${SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH:-}" ]; then
+ printf '%s\n' "$2" > "$SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH"
+fi
+[ "${ENV_EXIT:-0}" = 0 ] || exit 1
+[ "${ENV_WARN:-0}" = 0 ] || echo 'Bad CRC' >&2
+printf 'product_id=%s\nethaddr=%s\n' "${PRODUCT_ID:-ax3ksm}" "${BOOT_MAC:-b0:38:6c:02:35:48}"
+STUB
+chmod +x "$TMP/bin/fw_printenv"
+export SMARTSAFEHUB_INSTALL_DEV="$TMP/dev" SMARTSAFEHUB_INSTALL_FW_PRINTENV="$TMP/bin/fw_printenv"
+export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/active.json"
+export SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH="$TMP/fw-env-config-path"
+cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+(export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and .bootloader_mac=="b0:38:6c:02:35:48" and .lan_mac=="b0:38:6c:02:35:4b" and .overlay_metadata=="matches"')
+printf '{"build_id":"older"}\n' > "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+(export QUERY_STRING=schema=5; expect '200 OK' '.overlay_metadata=="stale"')
+rm "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+(export QUERY_STRING=schema=5; expect '200 OK' '.overlay_metadata=="unknown"')
+(export QUERY_STRING=schema=5 ENV_EXIT=1; expect '503 Service Unavailable' '.error=="unavailable"')
+(export QUERY_STRING=schema=5 ENV_WARN=1; expect '503 Service Unavailable' '.error=="unavailable"')
+(export QUERY_STRING=schema=5 PRODUCT_ID=wrong; expect '503 Service Unavailable' '.error=="unavailable"')
+for mac in 00:00:00:00:00:00 ff:ff:ff:ff:ff:ff 'invalid'; do
+ (export QUERY_STRING=schema=5 BOOT_MAC="$mac"; expect '503 Service Unavailable' '.error=="unavailable"')
+done
+(export QUERY_STRING=schema=5 REMOTE_ADDR=10.0.0.2; expect '403 Forbidden' '.error=="forbidden"')
 (export QUERY_STRING=schema=4; expect '200 OK' '.schema==4 and .storage=="persistent"')
 (export QUERY_STRING=schema=2; expect '200 OK' '.schema==2')
 (export HTTP_X_SMARTSAFEHUB_INSTALL_SCHEMA=4; expect '200 OK' '.schema==2')
@@ -89,6 +133,7 @@ overlayfs:/tmp/root / overlay rw,lowerdir=/,upperdir=/tmp/root/upper,workdir=/tm
 MOUNTS
 cp "$TMP/mounts" "$TMP/init-mounts"
 (export QUERY_STRING=schema=4; expect '200 OK' '.storage=="factory_pending"')
+(export QUERY_STRING=schema=5; expect '200 OK' '.storage=="factory_pending" and .overlay_metadata=="unknown"')
 python3 "$ROOT_DIR/tools/check_cgi_http.py" install-pending "$CGI"
 (export QUERY_STRING=schema=3; expect '200 OK' '.storage=="volatile"')
 expect '503 Service Unavailable' '.error=="unavailable"'

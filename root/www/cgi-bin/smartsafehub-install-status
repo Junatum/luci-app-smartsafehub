@@ -20,6 +20,7 @@ case "${QUERY_STRING:-}" in
 	''|schema=2) schema=2 ;;
 	schema=3) schema=3 ;;
 	schema=4) schema=4 ;;
+	schema=5) schema=5 ;;
 	schema=*) reply '400 Bad Request' '{"error":"schema"}' ;;
 	*) reply '400 Bad Request' '{"error":"query"}' ;;
 esac
@@ -154,6 +155,82 @@ storage_state() {
 }
 storage=unknown
 [ "$code" != iptime-ax3000sm ] || storage="$(storage_state)"
+# SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=5
+# Only fixed read-only U-Boot variables are requested, after LAN/ROM checks.
+# No cache: do not trust a mutable /tmp identity across CGI invocations.
+valid_mac() {
+ [ "${#1}" = 17 ] && [ "$1" != 00:00:00:00:00:00 ] &&
+ printf '%s\n' "$1" | grep -Eq '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' &&
+ printf '%s\n' "$1" | grep -Eq '^[0-9a-fA-F][02468aAcCeE]:'
+}
+bootloader_mac() (
+ set +f
+ local sys="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}" envdev='' entry tool values mac elapsed=0
+ # Trap state must live in the subshell, not the function's local scope.
+ # Older Bash can unwind locals before running the subshell EXIT trap.
+ dir=''
+ pid=''
+ for entry in "$sys"/mtd/mtd[0-9]*; do
+  [ -r "$entry/name" ] || continue
+  [ "$(cat "$entry/name")" = u-boot-env ] || continue
+  [ -z "$envdev" ] && [ "$(cat "$entry/size")" = 524288 ] &&
+   [ "$(cat "$entry/erasesize")" = 131072 ] || exit 1
+  envdev="${SMARTSAFEHUB_INSTALL_DEV:-/dev}/${entry##*/}"
+ done
+ [ -n "$envdev" ] && [ -c "$envdev" ] || exit 1
+ tool="${SMARTSAFEHUB_INSTALL_FW_PRINTENV:-}"
+ if [ -z "$tool" ]; then
+  for entry in /usr/sbin/fw_printenv /sbin/fw_printenv /usr/bin/fw_printenv /bin/fw_printenv; do
+   [ -x "$entry" ] && { tool="$entry"; break; }
+  done
+ fi
+ [ -n "$tool" ] && [ -x "$tool" ] || exit 1
+ umask 077
+ dir="$(mktemp -d /tmp/ssh-install-id.XXXXXX)" || exit 1
+ trap 'rm -rf "$dir"' EXIT
+ trap 'exit 1' HUP INT TERM
+ printf '%s 0x0 0x20000 0x20000 1\n' "$envdev" > "$dir/fw_env.config" || exit 1
+ "$tool" -c "$dir/fw_env.config" product_id ethaddr >"$dir/env.out" 2>"$dir/env.err" &
+ pid=$!
+ trap 'kill -KILL "$pid" 2>/dev/null || :; exit 1' HUP INT TERM
+ while kill -0 "$pid" 2>/dev/null; do
+  if [ "$elapsed" -ge 2 ]; then
+   kill -KILL "$pid" 2>/dev/null || :
+   exit 1
+  fi
+  sleep 1
+  elapsed=$((elapsed + 1))
+ done
+ wait "$pid" || exit 1
+ values="$(cat "$dir/env.out")" || exit 1
+ [ ! -s "$dir/env.err" ] || exit 1
+ [ "$(printf '%s\n' "$values" | grep -c '^product_id=ax3ksm$')" = 1 ] || exit 1
+ [ "$(printf '%s\n' "$values" | grep -c '^ethaddr=')" = 1 ] || exit 1
+ mac="$(printf '%s\n' "$values" | sed -n 's/^ethaddr=//p')"
+ valid_mac "$mac" || exit 1
+ printf '%s\n' "$mac" | tr 'A-F' 'a-f'
+)
+if [ "$schema" = 5 ]; then
+ [ "$code" = iptime-ax3000sm ] || reply '400 Bad Request' '{"error":"schema"}'
+ # Use the actual L3 LAN interface already checked against the direct route.
+ lan_mac="$(cat "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/net/$dev/address" 2>/dev/null)" || unavailable
+ valid_mac "$lan_mac" || unavailable
+ lan_mac="$(printf '%s' "$lan_mac" | tr 'A-F' 'a-f')"
+ boot_mac="$(bootloader_mac)" || unavailable
+ # Metadata mismatch is evidence of an old upper layer, not a reset test.
+ overlay_metadata=unknown
+ active="${SMARTSAFEHUB_INSTALL_ACTIVE_FILE:-/usr/share/smartsafehub/firmware.json}"
+ if [ "$storage" = persistent ] && [ -r "$active" ]; then
+  active_size="$(wc -c < "$active")" || active_size=0
+  if [ "$active_size" -gt 0 ] && [ "$active_size" -le 16384 ]; then
+   active_build="$(jsonfilter -i "$active" -e '@.build_id' 2>/dev/null)" || active_build=''
+   if [ -n "$active_build" ]; then
+    if [ "$active_build" = "$build" ]; then overlay_metadata=matches; else overlay_metadata=stale; fi
+   fi
+  fi
+ fi
+ reply '200 OK' "{\"schema\":5,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\",\"bootloader_mac\":\"$boot_mac\",\"lan_mac\":\"$lan_mac\",\"overlay_metadata\":\"$overlay_metadata\"}"
+fi
 if [ "$schema" = 4 ]; then
  reply '200 OK' "{\"schema\":4,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
 fi
