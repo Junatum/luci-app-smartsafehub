@@ -86,7 +86,7 @@ recovery_remove_overlay() {
 # Creating an empty dynamic UBI volume leaves filesystem initialization to OEM.
 recovery_oem_reserved=0
 recovery_oem_log() {
-    [ ! -c /dev/console ] || printf 'SmartSafeHub OEM storage: %s\n' "$1" > /dev/console 2>/dev/null || :
+    [ ! -c /dev/console ] || printf 'SmartSafeHub OEM storage: %s\n' "$1" 2>/dev/null > /dev/console || :
 }
 recovery_find_create_tool() {
     recovery_create_tool=''

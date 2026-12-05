@@ -25,7 +25,7 @@ sshrec_restore_tools() {
 # These fixed labels contain no session IDs, keys, addresses or environment values.
 # Preinit has no logd yet. Console output is separate from the SSH protocol.
 sshrec_inspect_log() {
-	[ ! -c /dev/console ] || printf 'SmartSafeHub recovery inspect: %s\n' "$1" > /dev/console 2>/dev/null || :
+	[ ! -c /dev/console ] || printf 'SmartSafeHub recovery inspect: %s\n' "$1" 2>/dev/null > /dev/console || :
 }
 
 sshrec_inspect_fail() {

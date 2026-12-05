@@ -14,6 +14,28 @@ sshrec_ram="$TMP/ram"; mkdir "$sshrec_ram"
 # Substitute source location in a host-only copy, then stub hardware boundaries.
 sed "s|^\. /usr/lib/smartsafehub/recovery-prepare.sh$|. '$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh'|" "$ROOT/root/usr/lib/smartsafehub/recovery-restore.sh" > "$TMP/wrapper"
 . "$TMP/wrapper"
+# Exercise the real log functions without opening the host console. Keep the
+# character-device guard true, but redirect writes to a controlled host path.
+# An open failure must not leak stderr into the forced-command protocol.
+(
+    for target in "$TMP/console.log" "$TMP/missing/console"; do
+        sed "s|\[ ! -c /dev/console \]|[ ! -c /dev/null ]|; s|> /dev/console|> '$target'|" \
+            "$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh" > "$TMP/log-prepare.sh"
+        sed "s|^\. /usr/lib/smartsafehub/recovery-prepare.sh$|. '$TMP/log-prepare.sh'|; s|\[ ! -c /dev/console \]|[ ! -c /dev/null ]|; s|> /dev/console|> '$target'|" \
+            "$ROOT/root/usr/lib/smartsafehub/recovery-restore.sh" > "$TMP/log-restore.sh"
+        . "$TMP/log-restore.sh"
+        recovery_oem_log CREATE > "$TMP/log.out" 2> "$TMP/log.err" || fail oem_log_status
+        [ ! -s "$TMP/log.out" ] && [ ! -s "$TMP/log.err" ] || fail oem_log_protocol
+        if [ "$target" = "$TMP/console.log" ]; then
+            grep -qx 'SmartSafeHub OEM storage: CREATE' "$target" || fail oem_log_output
+        fi
+        sshrec_inspect_log READY > "$TMP/log.out" 2> "$TMP/log.err" || fail inspect_log_status
+        [ ! -s "$TMP/log.out" ] && [ ! -s "$TMP/log.err" ] || fail inspect_log_protocol
+        if [ "$target" = "$TMP/console.log" ]; then
+            grep -qx 'SmartSafeHub recovery inspect: READY' "$target" || fail inspect_log_output
+        fi
+    done
+)
 SESSION=0123456789abcdef0123456789abcdef
 OTHER=1123456789abcdef0123456789abcdef
 KEY=AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
