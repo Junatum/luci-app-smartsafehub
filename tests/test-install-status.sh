@@ -98,6 +98,46 @@ export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/active.json"
 export SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH="$TMP/fw-env-config-path"
 cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and .bootloader_mac=="b0:38:6c:02:35:48" and .lan_mac=="b0:38:6c:02:35:4b" and .overlay_metadata=="matches"')
+# Schema 6 is read-only and leaves legacy schema 5 response unchanged.
+(
+ for entry in 0:kernel:36 1:rootfs:52 3:kernel2:31 4:rootfs2:32; do
+  id="${entry%%:*}"; rest="${entry#*:}"; vol="$TMP/sys/ubi/ubi0_$id"
+  mkdir "$vol"; printf '%s\n' "${rest%:*}" > "$vol/name"
+  printf 'dynamic\n' > "$vol/type"; printf '0\n' > "$vol/corrupted"; printf '0\n' > "$vol/upd_marker"
+  printf '%s\n' "${rest#*:}" > "$vol/reserved_ebs"
+ done
+ printf '265\n' > "$TMP/sys/ubi/ubi0_2/reserved_ebs"
+ printf '439\n' > "$TMP/sys/ubi/ubi0/avail_eraseblocks"
+ printf '880\n' > "$TMP/sys/ubi/ubi0/total_eraseblocks"
+ cat > "$TMP/bin/df" <<'STUB'
+#!/bin/sh
+[ "$*" = '-Pk /overlay' ] || exit 1
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/ubi0_2 %s 100 28000 1%% /overlay\n' "${DF_KIB:-28467}"
+STUB
+ chmod +x "$TMP/bin/df"
+ (export QUERY_STRING=schema=6; expect '200 OK' '.schema==6 and .allocation=={overlay_lebs:265,available_lebs:439,overlay_total_kib:28467}')
+ (export QUERY_STRING=schema=5; expect '200 OK' 'has("allocation")|not')
+ (export QUERY_STRING=schema=6 DF_KIB=999999; expect '200 OK' '.allocation==null')
+ for bad in 999 -1 0439 invalid; do
+  printf '%s\n' "$bad" > "$TMP/sys/ubi/ubi0/avail_eraseblocks"
+  (export QUERY_STRING=schema=6; expect '200 OK' '.allocation==null')
+ done
+ printf '439\n' > "$TMP/sys/ubi/ubi0/avail_eraseblocks"
+ printf '1\n' > "$TMP/sys/ubi/ubi0_4/corrupted"
+ (export QUERY_STRING=schema=6; expect '200 OK' '.allocation==null')
+ printf '0\n' > "$TMP/sys/ubi/ubi0_4/corrupted"
+ mkdir "$TMP/sys/ubi/ubi0_5"
+ (export QUERY_STRING=schema=6; expect '200 OK' '.allocation==null')
+ rmdir "$TMP/sys/ubi/ubi0_5"
+ printf '{"build_id":"older"}\n' > "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+ (export QUERY_STRING=schema=6; expect '200 OK' '.allocation==null and .overlay_metadata=="stale"')
+ cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+ printf '704\n' > "$TMP/sys/ubi/ubi0_2/reserved_ebs"
+ printf '0\n' > "$TMP/sys/ubi/ubi0/avail_eraseblocks"
+ (export QUERY_STRING=schema=6 DF_KIB=78643; expect '200 OK' '.allocation.overlay_lebs==704 and .allocation.available_lebs==0 and .allocation.overlay_total_kib==78643')
+ rm -rf "$TMP/sys/ubi/ubi0_0" "$TMP/sys/ubi/ubi0_1" "$TMP/sys/ubi/ubi0_3" "$TMP/sys/ubi/ubi0_4"
+ rm "$TMP/bin/df" "$TMP/sys/ubi/ubi0_2/reserved_ebs" "$TMP/sys/ubi/ubi0/avail_eraseblocks" "$TMP/sys/ubi/ubi0/total_eraseblocks"
+)
 printf '{"build_id":"older"}\n' > "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 (export QUERY_STRING=schema=5; expect '200 OK' '.overlay_metadata=="stale"')
 rm "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
@@ -134,6 +174,7 @@ MOUNTS
 cp "$TMP/mounts" "$TMP/init-mounts"
 (export QUERY_STRING=schema=4; expect '200 OK' '.storage=="factory_pending"')
 (export QUERY_STRING=schema=5; expect '200 OK' '.storage=="factory_pending" and .overlay_metadata=="unknown"')
+(export QUERY_STRING=schema=6; expect '200 OK' '.storage=="factory_pending" and .allocation==null')
 python3 "$ROOT_DIR/tools/check_cgi_http.py" install-pending "$CGI"
 (export QUERY_STRING=schema=3; expect '200 OK' '.storage=="volatile"')
 expect '503 Service Unavailable' '.error=="unavailable"'
