@@ -29,6 +29,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It '최초 부팅 저장공간 자동 준비와 기존 데이터 보호를 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-storage-firstboot.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '셸 문법과 JSON 유효성을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-static-validation.sh"
     The status should be success
