@@ -226,6 +226,13 @@ stage='installed app list'
 "$manager" launcher-list > "$TMP/out"
 expect_lines 1 "$TMP/out"
 grep -q '^future-game' "$TMP/out"
+stage='store state before ArcDrop CGI is ready'
+"$manager" launcher-store > "$TMP/store"
+expect_lines 3 "$TMP/store"
+grep -Eq '^future-game[[:space:]].*[[:space:]]installed$' "$TMP/store"
+grep -Eq '^arcdrop[[:space:]].*[[:space:]]unavailable$' "$TMP/store"
+grep -Eq '^uninstalled[[:space:]].*[[:space:]]uninstalled$' "$TMP/store"
+! grep -Eq '^(cgi-bin|wake-on-lan|other-game)[[:space:]]' "$TMP/store" || exit 1
 stage='ArcDrop readiness'
 printf '#!/bin/sh\n' > "$TMP/www/cgi-bin/arcdrop"
 chmod +x "$TMP/www/cgi-bin/arcdrop"
@@ -325,7 +332,11 @@ grep -Fq "script-src 'self'; style-src 'self'; img-src 'self' https://www.smarts
 grep -Fq 'referrerpolicy="no-referrer"' "$TMP/page"
 expect_lines 1 "$TEST_JOB_REQUESTS"
 ! grep -Fq 'https://evil.example' "$TMP/page" || exit 1
-! grep -Fq '/uninstalled/' "$TMP/page" || exit 1
+grep -Fq 'data-id="uninstalled" data-category="other" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"' "$TMP/page"
+grep -Fq 'data-i18n="installGuide">설치 안내' "$TMP/page"
+grep -Fq 'data-status-filter="installed"' "$TMP/page"
+grep -Fq 'data-status-filter="uninstalled"' "$TMP/page"
+! grep -Fq 'href="http://192.168.44.1/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
 stage='local assets and icon ACL'
 expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css
@@ -373,6 +384,11 @@ rm "$TMP/lists/future-game.list"
 ! grep -q '^future-game' "$TMP/out" || exit 1
 expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
+expect_cgi_page 'data-id="future-game" data-category="entertainment" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"'
+! grep -Fq 'href="http://192.168.44.1/future-game/' "$TMP/page" || exit 1
+! grep -Fq 'data-status="installed"' "$TMP/page" || exit 1
+# A zero-installed library still shows approved apps; a truly empty catalog does not.
+: > "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
 expect_cgi_page '열 수 있는 앱이 없습니다'
 stage='exact resource allowlist'
 python3 - "$ROOT/root/etc/uhttpd/smartsafehub-root.json" <<'PYROUTE'

@@ -41,3 +41,17 @@ test('launcher assets use only the LAN CGI, with no remote scripts or network AP
   assert.doesNotMatch(asset('style.css'),/@import|url\s*\(/);
   assert.match(asset('style.css'),/prefers-reduced-motion/);
 });
+
+test('installation status combines with categories, search and favorites; recent includes only runnable apps',()=>{
+  const catalog=[{...apps[0],status:'uninstalled'},{...apps[1],status:'installed'},{...apps[2],status:'unavailable'}];
+  const s=initial();s.favorites=['retro-arcade','sudoku'];s.recent=['retro-arcade','sudoku','image-studio'];
+  const ids=(filter='all',query='',status='all')=>selectApps(catalog,s,filter,query,status).map(a=>a.id);
+  assert.deepEqual(ids(),['image-studio','retro-arcade','sudoku']);
+  assert.deepEqual(ids('all','','installed'),['image-studio','sudoku']);
+  assert.deepEqual(ids('all','','uninstalled'),['retro-arcade']);
+  assert.deepEqual(ids('entertainment','retro','uninstalled'),['retro-arcade']);
+  assert.deepEqual(ids('entertainment','retro','installed'),[]);
+  assert.deepEqual(ids('favorite','','uninstalled'),['retro-arcade']);
+  assert.deepEqual(ids('recent'),['image-studio']);
+  assert.deepEqual(ids('recent','','uninstalled'),[]);
+});

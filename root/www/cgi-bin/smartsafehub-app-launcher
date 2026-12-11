@@ -72,18 +72,26 @@ printf 'Content-Type: text/html; charset=UTF-8\r\nCache-Control: no-store\r\nX-C
 JOBS="${SMARTSAFEHUB_LAUNCHER_JOBS_BIN:-/usr/libexec/smartsafehub-rpc-jobs}"
 if [ -x "$JOBS" ]; then "$JOBS" ensure catalog >/dev/null 2>&1 || :; fi
 cat "$assets/page-start.html"
-rows="$("$MANAGER" launcher-details 2>/dev/null || :)"
+rows="$("$MANAGER" launcher-store 2>/dev/null || :)"
 if [ -z "$rows" ]; then
  printf '<div class="empty" id="no-apps"><strong data-i18n="noApps">열 수 있는 앱이 없습니다.</strong><p data-i18n="noAppsHelp">공유기 관리 화면의 Apps에서 앱을 설치하거나 앱 목록을 새로고침해 주세요.</p></div>\n'
 else
- printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r slug label category summary icon; do
+ printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r slug label category summary icon state; do
   case "$slug" in ''|*[!a-z0-9-]*|-*|*-|cgi-bin|luci-static|luci|ubus|smartsafehub) continue;; esac
   [ "${#slug}" -le 80 ] || continue
   case "$category" in entertainment|utilities|network|security|smart_home|other) ;; *) category=other;; esac
   title="$(printf '%s' "${label:-$slug}" | escape_html)"
   [ "$summary" != - ] || summary=''
   desc="$(printf '%s' "$summary" | escape_html)"
-  printf '<article class="app-card %s" data-id="%s" data-category="%s"><a class="app" href="%s://%s/%s/" rel="noreferrer"><div class="art"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$scheme" "$lan_ip" "$slug"
+  # Uninstalled or incomplete apps only link to the authenticated Apps UI.
+  # This is a navigation hint, never an install request or an RPC endpoint.
+  case "$state" in
+   installed) path="/$slug/"; action=launch; action_label='실행하기'; status_label='설치됨';;
+   uninstalled) path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
+   unavailable) path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
+   *) continue;;
+  esac
+  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s" rel="noreferrer"><div class="art"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path"
   # Inline, local graphical fallbacks (not letters or remote assets).
   case "$slug:$category" in
    merge-it:*) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="5" y="5" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="26" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="5" width="17" height="17" rx="5" fill="currentColor"/><rect x="5" y="26" width="17" height="17" rx="5" fill="currentColor"/><path d="M10 34h7m-3.5-3.5v7M31 13.5h7m-3.5-3.5v7" stroke="#ad653d" stroke-width="2" stroke-linecap="round"/></svg>';;
@@ -111,7 +119,7 @@ else
     esac;;
   esac
   case "$category" in entertainment) category_label='게임';; utilities) category_label='유용한 도구';; network) category_label='네트워크';; security) category_label='보안';; smart_home) category_label='스마트홈';; *) category_label='기타';; esac
-  printf '</div><div class="app-info"><span class="category" data-category-label="%s">%s</span><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="launch">실행하기</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$title" "$desc"
+  printf '</div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status" data-i18n="%s">%s</span></div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$state" "$status_label" "$title" "$desc" "$action" "$action_label"
  done
 fi
 cat "$assets/page-end.html"

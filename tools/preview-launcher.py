@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only preview of the actual SmartSafeHub Apps launcher (r16+).
+"""Local-only preview of the actual SmartSafeHub Apps launcher (r17+).
 Run from the repository root, or pass --repo. No OpenWrt or npm required.
 """
 import argparse
@@ -31,15 +31,15 @@ def main():
     parser.add_argument('--repo', type=Path, default=Path.cwd())
     parser.add_argument('--port', type=int, default=8088)
     parser.add_argument('--catalog', type=Path, help='JSON catalog exported from the router; use official Hub icon URLs directly')
-    parser.add_argument('--empty', action='store_true', help='Preview no installed apps')
-    parser.add_argument('--four', action='store_true', help='Preview the first four games only')
+    parser.add_argument('--empty', action='store_true', help='Preview all catalog apps as not installed')
+    parser.add_argument('--four', action='store_true', help='Preview the first four games only (installed)')
     args = parser.parse_args()
     repo = args.repo.resolve()
     cgi = repo / 'root/www/cgi-bin/smartsafehub-app-launcher'
     assets = repo / 'root/usr/lib/smartsafehub/launcher'
     for f in (cgi, *(assets / x for x in ('page-start.html', 'page-end.html', 'style.css', 'launcher.mjs', 'qr.svg'))):
         if not f.is_file():
-            parser.error(f'Missing {f}; use the repository root after applying the r16 patch')
+            parser.error(f'Missing {f}; use the repository root after applying the r17 patch')
     if args.empty and args.four:
         parser.error('--empty and --four cannot be used together')
     # This is a design fixture, not an installation/approval authority. Only
@@ -51,10 +51,10 @@ def main():
         return value if value and len(value.encode('utf-8')) <= maximum else '-'
 
     def read_rows():
-        if args.empty:
-            return []
+        def state(slug):
+            return 'installed' if not args.empty and slug in {a[0] for a in APPS[:4]} else 'uninstalled'
         if not args.catalog:
-            return [(slug, name, category, '-', '-') for slug, name, category in (APPS[:4] if args.four else APPS)]
+            return [(slug, name, category, '-', '-', state(slug)) for slug, name, category in (APPS[:4] if args.four else APPS)]
         if args.catalog.stat().st_size > 131072:
             raise ValueError('catalog exceeds 128 KiB')
         data = json.loads(args.catalog.read_text(encoding='utf-8'))
@@ -79,7 +79,7 @@ def main():
             icon = item.get('icon_image_url')
             if not isinstance(icon, str) or not re.fullmatch(r'https://www\.smartsafehub\.com/media/app-icons/[a-f0-9]{32}\.png', icon):
                 icon = '-'
-            rows.append((slug, slug if name == '-' else name, category, display_text(item.get('summary'),720), icon))
+            rows.append((slug, slug if name == '-' else name, category, display_text(item.get('summary'),720), icon, state(slug)))
             seen.add(slug)
         return rows
 
@@ -105,7 +105,7 @@ case "$2" in
 esac''')
         (tmp / 'rows.tsv').write_text(''.join('\t'.join(row) + '\n' for row in rows), encoding='utf-8')
         mock('manager', '''case "$1" in
- launcher-details) cat "$PREVIEW_FIXTURES/rows.tsv";;
+ launcher-store) cat "$PREVIEW_FIXTURES/rows.tsv";;
  *) exit 1;;
 esac''')
         env = dict(os.environ, PATH=f'{tmp}:/usr/bin:/bin', PREVIEW_FIXTURES=str(tmp),
@@ -126,7 +126,7 @@ esac''')
                     path_info = url.path[len(BASE):]
                 elif url.path.startswith('/preview-app/'):
                     slug = url.path.removeprefix('/preview-app/').strip('/')
-                    if slug not in {a[0] for a in rows}:
+                    if slug not in {a[0] for a in rows if a[5] == 'installed'} and slug != 'manage':
                         self.send_error(404); return
                     text = ('<!doctype html><meta charset="utf-8"><title>Preview</title>'
                             '<h1>' + html.escape(slug) + '</h1><p>Local preview only. No real app is running.</p>'
@@ -149,6 +149,7 @@ esac''')
                         else: headers.append((key, value.strip()))
                     if not path_info:
                         # Prevent preview launch links from navigating to an actual router.
+                        payload = payload.replace(b'href="http://127.0.0.1/#apps"', b'href="/preview-app/manage"')
                         payload = payload.replace(b'href="http://127.0.0.1/', b'href="/preview-app/')
                     self.send_response(status)
                     for key, value in headers: self.send_header(key, value)

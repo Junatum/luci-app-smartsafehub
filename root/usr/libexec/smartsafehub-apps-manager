@@ -628,19 +628,30 @@ launcher_list() (
    arcdrop:*|retro-arcade:*) continue;;
    *) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
   esac
-  installed "$pkg" && static_app_ready "$slug" "$pkg" || continue
-  if [ "$slug" = arcdrop ]; then
-   cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
-   [ -x "$cgi" ] && [ ! -L "$cgi" ] || continue
+  # A catalog entry alone must never create a launch link. Distinguish an
+  # absent package from a present package whose web entry needs repair.
+  state=uninstalled
+  if installed "$pkg"; then
+   state=unavailable
+   if static_app_ready "$slug" "$pkg"; then
+    state=installed
+    if [ "$slug" = arcdrop ]; then
+     cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
+     [ -x "$cgi" ] && [ ! -L "$cgi" ] || state=unavailable
+    fi
+   fi
   fi
-  if [ "${1:-}" = details ]; then
+  [ "${1:-}" = store ] || [ "$state" = installed ] || continue
+  if [ "${1:-}" = details ] || [ "${1:-}" = store ]; then
    category="$(launcher_category "$category" "$slug")"
    # r15 persisted a basename; migrate in memory even without a Hub connection.
    if launcher_icon_key "${icon:--}"; then
     icon="https://www.smartsafehub.com/media/app-icons/$icon"
    fi
    launcher_icon_url "${icon:--}" || icon=-
-   printf '%s\t%s\t%s\t%s\t%s\n' "$slug" "${label:-$slug}" "$category" "${summary:--}" "$icon"
+   printf '%s\t%s\t%s\t%s\t%s' "$slug" "${label:-$slug}" "$category" "${summary:--}" "$icon"
+   if [ "${1:-}" = store ]; then printf '\t%s' "$state"; fi
+   printf '\n'
   else
    printf '%s\t%s\n' "$slug" "${label:-$slug}"
   fi
@@ -1214,6 +1225,7 @@ case "${1:-}" in
  launcher-cache) [ "$#" -eq 1 ] || exit 2; launcher_cache;;
  launcher-list) [ "$#" -eq 1 ] || exit 2; launcher_list;;
  launcher-details) [ "$#" -eq 1 ] || exit 2; launcher_list details;;
+ launcher-store) [ "$#" -eq 1 ] || exit 2; launcher_list store;;
  status) mkdir -p "$RUNTIME"; status;;
  sizes) mkdir -p "$RUNTIME"; sizes;;
  start) [ "$#" -ge 3 ] && [ "$#" -le 4 ] || exit 2; start "$2" "$3" "${4:-user}";;
