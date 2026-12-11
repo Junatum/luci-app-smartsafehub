@@ -3,12 +3,33 @@
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT INT TERM
+stage='fixture setup'
+cleanup() {
+ status=$?
+ trap - EXIT
+ if [ "$status" -ne 0 ]; then
+  printf 'FAIL: Apps launcher [%s] (exit %s)\n' "$stage" "$status" >&2
+ fi
+ rm -rf "$TMP"
+ exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+expect_lines() {
+ actual_lines="$(wc -l < "$2" | tr -d '[:space:]')"
+ if [ "$actual_lines" != "$1" ]; then
+  printf 'FAIL: %s: expected %s lines, got %s\n' "$2" "$1" "$actual_lines" >&2
+  cat "$2" >&2
+  return 1
+ fi
+}
 mkdir -p "$TMP/bin" "$TMP/runtime" "$TMP/lists" "$TMP/www/future-game" "$TMP/www/arcdrop" "$TMP/www/cgi-bin"
 export PATH="$TMP/bin:$PATH"
 export SMARTSAFEHUB_APPS_RUNTIME_DIR="$TMP/runtime" SMARTSAFEHUB_APPS_LAUNCHER_CACHE="$TMP/launcher.tsv" SMARTSAFEHUB_APPS_WEB_ROOT="$TMP/www" SMARTSAFEHUB_APPS_PACKAGE_LIST_DIR="$TMP/lists"
 export SMARTSAFEHUB_APPS_MANAGER_BIN="$ROOT/root/usr/libexec/smartsafehub-apps-manager"
-export TEST_LAN_IP=192.168.44.1 TEST_PEER_DEV=br-lan TEST_ROUTE_VIA='' TEST_STATE="$TMP/dns" TEST_RELOAD="$TMP/reloads"
+export TEST_DNS_RUNNING=1 TEST_LAN_IP=192.168.44.1 TEST_PEER_DEV=br-lan TEST_ROUTE_VIA='' TEST_STATE="$TMP/dns" TEST_RELOAD="$TMP/reloads" TEST_DNS_ANSWER="$TMP/answer" TEST_DNS_MODE="$TMP/mode" TEST_COMMITS="$TMP/commits"
 cat > "$TMP/bin/jsonfilter" <<'PY'
 #!/usr/bin/python3
 import json, re, sys
@@ -49,27 +70,123 @@ case "$1:$2" in
  get:dhcp.lan.interface_name) cat "$TEST_STATE";;
  add_list:dhcp.lan.interface_name=apps.smartsafehub.com) printf ' apps.smartsafehub.com\n' >> "$TEST_STATE";;
  del_list:dhcp.lan.interface_name=apps.smartsafehub.com) printf 'other.home\n' > "$TEST_STATE";;
- commit:dhcp) :;;
+ commit:dhcp) echo commit >> "$TEST_COMMITS";;
  *) exit 1;;
 esac
 EOF
+cat > "$TMP/bin/pidof" <<'EOF'
+#!/bin/sh
+[ "$1" = dnsmasq ] && [ "${TEST_DNS_RUNNING:-1}" = 1 ] && echo 1234
+EOF
+cat > "$TMP/bin/nslookup" <<'EOF'
+#!/bin/sh
+[ "$1" = -timeout=2 ] && [ "$2" = -retry=1 ] && [ "$3" = -type=A ] && [ "$4" = apps.smartsafehub.com ] && [ "$5" = 127.0.0.1 ] || exit 1
+printf 'Server: 127.0.0.1\nAddress: 127.0.0.1:53\n\n'
+[ -s "$TEST_DNS_ANSWER" ] || { echo "** server can't find apps.smartsafehub.com: NXDOMAIN"; exit 1; }
+printf 'Name: apps.smartsafehub.com\nAddress: %s\n' "$(cat "$TEST_DNS_ANSWER")"
+EOF
+cat > "$TMP/bin/sleep" <<'EOF'
+#!/bin/sh
+:
+EOF
+cat > "$TMP/bin/logger" <<'EOF'
+#!/bin/sh
+:
+EOF
 cat > "$TMP/dnsmasq" <<'EOF'
 #!/bin/sh
-[ "$1" = reload ] && echo reload >> "$TEST_RELOAD"
+[ "$1" = restart ] || exit 1
+echo restart >> "$TEST_RELOAD"
+[ "$(cat "$TEST_DNS_MODE")" != restart-fails ] || exit 1
+if [ "$(cat "$TEST_DNS_MODE")" = healthy ] && grep -q 'apps.smartsafehub.com' "$TEST_STATE"; then
+ printf '%s\n' "$TEST_LAN_IP" > "$TEST_DNS_ANSWER"
+else
+ : > "$TEST_DNS_ANSWER"
+fi
 EOF
 chmod +x "$TMP/bin/"* "$TMP/dnsmasq"
 export SMARTSAFEHUB_DNSMASQ_INIT="$TMP/dnsmasq"
 printf 'other.home\n' > "$TEST_STATE"
+echo healthy > "$TEST_DNS_MODE"
+: > "$TEST_RELOAD"; : > "$TEST_COMMITS"; : > "$TEST_DNS_ANSWER"
 DNS="$ROOT/root/usr/libexec/smartsafehub-apps-dns"
-"$DNS" --install --reload
-"$DNS" --install --reload
-[ "$(wc -l < "$TEST_RELOAD" | tr -d ' ')" = 1 ]
+# Keep the outer ShellSpec contract quiet, but verify every diagnostic and
+# exit status explicitly. Unexpected output is printed only on test failure.
+expect_dns() {
+ expected_status="$1"; expected_out="$2"; expected_err="$3"; shift 3
+ actual_status=0
+ "$DNS" "$@" > "$TMP/dns.stdout" 2> "$TMP/dns.stderr" || actual_status=$?
+ if [ "$actual_status" != "$expected_status" ] ||
+    [ "$(cat "$TMP/dns.stdout")" != "$expected_out" ] ||
+    [ "$(cat "$TMP/dns.stderr")" != "$expected_err" ]; then
+  printf 'FAIL: DNS %s (expected exit %s, got %s)\n' "$*" "$expected_status" "$actual_status" >&2
+  printf 'Expected stdout: %s\nActual stdout:\n' "$expected_out" >&2
+  cat "$TMP/dns.stdout" >&2
+  printf 'Expected stderr: %s\nActual stderr:\n' "$expected_err" >&2
+  cat "$TMP/dns.stderr" >&2
+  return 1
+ fi
+}
+prefix='smartsafehub-apps-dns:'
+restart_msg="$prefix app DNS configuration changed or answer missing; restarting dnsmasq once"
+ready_msg="$prefix local DNS ready: apps.smartsafehub.com -> $TEST_LAN_IP"
+check_msg="apps.smartsafehub.com resolves to $TEST_LAN_IP via 127.0.0.1"
+recovered_msg="$restart_msg
+$ready_msg"
+stage='DNS first boot'
+# First boot writes only UCI.
+expect_dns 0 '' '' --install
+[ ! -s "$TEST_RELOAD" ]
+expect_lines 1 "$TEST_COMMITS"
+stage='DNS NXDOMAIN recovery'
+# Field regression: UCI already present, runtime returns NXDOMAIN.
+expect_dns 1 '' "$prefix local DNS check failed (LAN unavailable or DNS answer missing/stale)" --check
+expect_dns 0 '' "$recovered_msg" --install --reload
+expect_dns 0 "$check_msg" '' --check
+expect_dns 0 '' '' --install --reload
+expect_lines 1 "$TEST_RELOAD"
+expect_lines 1 "$TEST_COMMITS"
 grep -q 'other.home' "$TEST_STATE"
 grep -q 'apps.smartsafehub.com' "$TEST_STATE"
-"$DNS" --remove --reload
-"$DNS" --remove --reload
-[ "$(wc -l < "$TEST_RELOAD" | tr -d ' ')" = 2 ]
+stage='DNS stale address recovery'
+# Stale address must be repaired even when DNS lookup returns success.
+printf '192.168.99.1\n' > "$TEST_DNS_ANSWER"
+expect_dns 0 '' "$recovered_msg" --install --reload
+expect_lines 2 "$TEST_RELOAD"
+stage='DNS unrecoverable response'
+# Unrecoverable DNS: one restart only, report failure, preserve UCI.
+: > "$TEST_DNS_ANSWER"
+echo broken > "$TEST_DNS_MODE"
+expect_dns 1 '' "$restart_msg
+$prefix local DNS still unavailable after one restart; check dnsmasq and LAN configuration" --install --reload
+expect_lines 3 "$TEST_RELOAD"
+stage='DNS restart failure'
+echo restart-fails > "$TEST_DNS_MODE"
+expect_dns 1 '' "$restart_msg
+$prefix dnsmasq restart failed" --install --reload
+expect_lines 4 "$TEST_RELOAD"
+stage='DNS stopped daemon'
+# Some shells (including older bash in POSIX mode) may retain a temporary
+# assignment on a function call. Isolate the stopped-daemon fixture explicitly.
+(
+ export TEST_DNS_RUNNING=0
+ expect_dns 0 '' "$prefix dnsmasq not running; DNS configuration saved for normal service startup" --install --reload
+)
+[ "$TEST_DNS_RUNNING" = 1 ] || { echo 'FAIL: stopped DNS fixture leaked into parent shell' >&2; exit 1; }
+expect_lines 4 "$TEST_RELOAD"
+stage='DNS remove and idempotence'
+echo healthy > "$TEST_DNS_MODE"
+expect_dns 0 '' '' --remove --reload
+expect_dns 0 '' '' --remove --reload
+expect_lines 5 "$TEST_RELOAD"
 [ "$(cat "$TEST_STATE")" = other.home ]
+expect_lines 2 "$TEST_COMMITS"
+stage='DNS live installation'
+# Live new installation also repairs DNS.
+expect_dns 0 '' "$recovered_msg" --install --reload
+expect_dns 0 "$check_msg" '' --check
+expect_lines 6 "$TEST_RELOAD"
+stage='app catalog fixture'
 cat > "$TMP/runtime/apps-catalog.json" <<'JSON'
 {"schema":1,"apps":[
 {"id":"future-game","name":"<script>alert(1)</script>","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/future-game/","package":"future-game"},"packages":[{"name":"future-game"}]},
@@ -84,17 +201,24 @@ printf 'entry\n' > "$TMP/www/arcdrop/index.html"
 printf '/www/future-game/index.html\n' > "$TMP/lists/future-game.list"
 printf '/www/arcdrop/index.html\n' > "$TMP/lists/smartsafehub-app-arcdrop.list"
 manager="$SMARTSAFEHUB_APPS_MANAGER_BIN"
+stage='app catalog cache'
 "$manager" launcher-cache
-[ "$(wc -l < "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE" | tr -d ' ')" = 3 ]
+expect_lines 3 "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+stage='installed app list'
 "$manager" launcher-list > "$TMP/out"
-[ "$(wc -l < "$TMP/out" | tr -d ' ')" = 1 ]
+expect_lines 1 "$TMP/out"
 grep -q '^future-game' "$TMP/out"
+stage='ArcDrop readiness'
 printf '#!/bin/sh\n' > "$TMP/www/cgi-bin/arcdrop"
 chmod +x "$TMP/www/cgi-bin/arcdrop"
 "$manager" launcher-list | grep -q '^arcdrop'
+stage='offline app list'
 rm "$TMP/runtime/apps-catalog.json"
 "$manager" launcher-list | grep -q '^future-game'
+stage='launcher HTML and origin'
 CGI="$ROOT/root/www/cgi-bin/smartsafehub-app-launcher"
+# Do not inherit CGI request values from the invoking environment.
+export HTTPS='' PATH_INFO='' QUERY_STRING=''
 export REQUEST_METHOD=GET HTTP_HOST=apps.smartsafehub.com SERVER_ADDR="$TEST_LAN_IP" REMOTE_ADDR=192.168.44.20
 "$CGI" > "$TMP/page"
 grep -Fq 'href="http://192.168.44.1/future-game/"' "$TMP/page"
@@ -102,21 +226,30 @@ grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"
 ! grep -Fq '<script>' "$TMP/page" || exit 1
 ! grep -Fq '/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
+stage='launcher changed LAN IP'
 (TEST_LAN_IP=10.20.30.1 SERVER_ADDR=10.20.30.1 REMOTE_ADDR=10.20.30.20 "$CGI") | grep -Fq 'http://10.20.30.1/future-game/'
+stage='launcher IPv6 destination'
 (SERVER_ADDR=fd00::1 REMOTE_ADDR=fd00::20 "$CGI") | grep -Fq 'http://192.168.44.1/future-game/'
+stage='launcher IP fallback'
 (HTTP_HOST=192.168.44.1 "$CGI") | grep -Fq 'future-game/'
+stage='launcher LAN isolation'
 (TEST_PEER_DEV=eth0 "$CGI") | grep -q '403 Forbidden'
 (TEST_ROUTE_VIA='via 192.168.44.254' "$CGI") | grep -q '403 Forbidden'
 (SERVER_ADDR=203.0.113.1 "$CGI") | grep -q '403 Forbidden'
+stage='launcher host restriction'
 (HTTP_HOST=evil.example "$CGI") | grep -q '403 Forbidden'
+stage='launcher method restriction'
 (REQUEST_METHOD=POST "$CGI") | grep -q '405 Method Not Allowed'
+stage='launcher path and query restriction'
 (PATH_INFO=/extra "$CGI") | grep -q '404 Not Found'
 (QUERY_STRING=foo "$CGI") | grep -q '404 Not Found'
+stage='launcher removal and empty list'
 rm "$TMP/lists/future-game.list"
 "$manager" launcher-list > "$TMP/out"
 ! grep -q '^future-game' "$TMP/out" || exit 1
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
 "$CGI" | grep -q '열 수 있는 앱이 없습니다'
+stage='uhttpd routing integration'
 # Use the real uhttpd JSON script engine in CI. Test the actual CGI separately
 # above, with mocked network/APK state; no root or router is required.
 if command -v uhttpd >/dev/null 2>&1; then
@@ -149,6 +282,6 @@ finally:
     proc.terminate(); proc.wait(timeout=5)
 PY
 else
- [ "${SMARTSAFEHUB_REQUIRE_UHTTPD:-0}" != 1 ] || exit 1
+ [ "${SMARTSAFEHUB_REQUIRE_UHTTPD:-0}" != 1 ] || { echo 'FAIL: uhttpd is required but not installed' >&2; exit 1; }
 fi
 printf 'PASS: Apps launcher DNS lifecycle, offline list, HTML safety, LAN isolation and routing\n'

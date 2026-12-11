@@ -47,3 +47,31 @@ curl -i "http://$LAN_IP/cgi-bin/smartsafehub-app-launcher"
 ```
 
 Launcher와 IP 대체 경로는 200, 앱 호스트의 LuCI 및 ubus는 403이어야 합니다. 브라우저에서 도메인 접속 및 QR 코드 스캔, 기존 IP 경로 앱 데이터 유지, 앱 제거 후 목록 반영, LAN IP 변경 후 재접속을 확인합니다. SafeShield를 활성화한 상태에서 도메인 해석과 기존 차단 기능이 정상인지 확인합니다. WAN 및 게스트 Wi-Fi에서는 접근 불가해야 합니다. 외부 DNS/DoH, HSTS, HTTPS 강제 전환으로 도메인 접속이 불가능하면 현재 보안 설정을 변경하지 말고 IP 대체 경로를 검증합니다.
+
+## DNS 보강 및 브라우저 접속 진단 (r14)
+
+패키지 실행 환경에서는 UCI 설정 여부와 별개로 공유기 DNS(`127.0.0.1`)가 현재 LAN IPv4 주소를 응답하는지 확인합니다. 설정이 새로 추가됐거나 응답이 없거나 오래된 주소인 경우 실행 중인 dnsmasq를 한 번만 재시작하고 최대 세 번 확인합니다. 정상 상태라면 재시작하거나 UCI를 다시 저장하지 않습니다. LAN이 준비되지 않았거나 dnsmasq가 중지된 상태면 설정만 저장합니다. 실패 원인은 `logread`에 남기며 패키지 설치 자체를 중단하지 않습니다. 첫 부팅 UCI defaults는 기존대로 설정만 저장합니다.
+
+공유기 SSH에서 읽기 전용 확인 및 필요시 수동 복구:
+
+```sh
+/usr/libexec/smartsafehub-apps-dns --check
+/usr/libexec/smartsafehub-apps-dns --install --reload
+logread -e smartsafehub-apps-dns
+```
+
+공유기의 DNS 확인 성공은 브라우저의 접속 성공을 보장하지 않습니다. 같은 LAN에 연결된 **PC**에서 아래 명령을 실행하세요. 공유기 자체에서 HTTP 요청하면 LAN 클라이언트 제한에 걸릴 수 있습니다.
+
+```sh
+nslookup apps.smartsafehub.com 192.168.1.1
+nslookup apps.smartsafehub.com
+curl --noproxy '*' -4 -i --max-time 8 --resolve apps.smartsafehub.com:80:192.168.1.1 http://apps.smartsafehub.com/
+curl --noproxy '*' -4 -i --max-time 8 http://192.168.1.1/cgi-bin/smartsafehub-app-launcher
+curl --noproxy '*' -4 -i --max-time 8 http://apps.smartsafehub.com/
+```
+
+- 강제 주소 지정 요청은 200이고 일반 도메인 요청만 실패하면 클라이언트 DNS, 캐시, VPN/프록시 또는 보안 DNS 설정을 확인합니다.
+- 두 HTTP 경로 중 CGI만 성공하면 uHTTPd의 실제 JSON handler 로딩 및 호스트 라우팅을 확인합니다 (`ps w | grep '[u]httpd'`, `logread -e uhttpd`).
+- CGI도 실패하면 반환된 HTTP 상태와 본문을 확인합니다 (403 LAN 제한, 404 파일/경로, 503 LAN 상태). 보안 검사를 제거하지 않습니다.
+- curl HTTP는 성공하지만 브라우저만 실패하면 브라우저 주소창의 실제 scheme과 오류 코드를 확인합니다. 상위 도메인의 HSTS 또는 HTTPS-Only로 HTTPS가 강제되면 신뢰된 인증서 연동 전까지 IP 대체 경로를 이용합니다. 브라우저 보안 설정을 자동으로 변경하지 않습니다.
+- A/AAAA를 모두 받는 환경에서는 IPv4/IPv6 경로를 각각 테스트합니다. DNS 재시작만으로는 클라이언트의 음성 DNS 캐시가 즉시 제거되지 않을 수 있습니다.
