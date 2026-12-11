@@ -29,7 +29,11 @@ runtime_has_handler() {
 
 	for pid in $(pidof uhttpd 2>/dev/null || true); do
 		[ -r "$PROC_ROOT/$pid/cmdline" ] || continue
-		cmdline="$(tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline")"
+		# A process can exit after pidof or the readability check. Discard
+		# failed (including partial) reads and continue with the other PIDs.
+		if ! cmdline="$(tr '\000' ' ' 2>/dev/null < "$PROC_ROOT/$pid/cmdline")"; then
+			continue
+		fi
 		case " $cmdline " in
 			*" -H $HANDLER_FILE "*) return 0 ;;
 		esac

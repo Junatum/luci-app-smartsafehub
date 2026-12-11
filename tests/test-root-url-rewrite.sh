@@ -113,6 +113,9 @@ cat > "$TMP_DIR/bin/pidof" <<'STUB'
 #!/bin/sh
 set -eu
 [ "${1:-}" = 'uhttpd' ] || exit 1
+if [ "${SMARTSAFEHUB_TEST_STALE_PID:-0}" = '1' ]; then
+	printf '%s\n' '4241'
+fi
 printf '%s\n' '4242'
 STUB
 chmod +x "$TMP_DIR/bin/pidof"
@@ -208,6 +211,40 @@ sh "$HELPER" --install --reconcile
 [ "$(cat "$RESTART_FILE")" = '4' ] || fail 'reinstall must restart'
 sh "$HELPER" --install --reconcile --refresh
 [ "$(cat "$RESTART_FILE")" = '5' ] || fail 'refresh must restart with existing -H'
+
+# Simulate a PID that passes -r but exits while tr reads /proc/PID/cmdline.
+# A failing read may even return partial output; it must not count as a match.
+mkdir -p "$TMP_DIR/proc/4241"
+printf '/usr/sbin/uhttpd\0-f\0' > "$TMP_DIR/proc/4241/cmdline"
+SMARTSAFEHUB_TEST_REAL_TR="$(command -v tr)"
+SMARTSAFEHUB_TEST_READ_FAILURE="$TMP_DIR/read-failure"
+SMARTSAFEHUB_TEST_STALE_PID=1
+export SMARTSAFEHUB_TEST_REAL_TR SMARTSAFEHUB_TEST_READ_FAILURE SMARTSAFEHUB_TEST_STALE_PID
+cat > "$TMP_DIR/bin/tr" <<'STUB'
+#!/bin/sh
+if [ -f "$SMARTSAFEHUB_TEST_READ_FAILURE" ]; then
+	rm -f "$SMARTSAFEHUB_TEST_READ_FAILURE"
+	printf 'uhttpd -H %s ' "$SMARTSAFEHUB_TEST_HANDLER"
+	printf 'tr: read error: No such process\n' >&2
+	exit 1
+fi
+exec "$SMARTSAFEHUB_TEST_REAL_TR" "$@"
+STUB
+chmod +x "$TMP_DIR/bin/tr"
+: > "$SMARTSAFEHUB_TEST_READ_FAILURE"
+sh "$HELPER" --install --reconcile 2> "$TMP_DIR/race.err"
+[ ! -e "$SMARTSAFEHUB_TEST_READ_FAILURE" ] || fail 'race injection must be exercised'
+[ ! -s "$TMP_DIR/race.err" ] || fail 'transient proc read errors must not leak to package output'
+[ "$(cat "$RESTART_FILE")" = '5' ] || fail 'stale PID must not cause a restart when another PID has the handler'
+
+# A partial match from the failed read cannot conceal a missing runtime handler.
+printf '/usr/sbin/uhttpd\0-f\0' > "$CMDLINE_FILE"
+: > "$SMARTSAFEHUB_TEST_READ_FAILURE"
+sh "$HELPER" --install --reconcile 2> "$TMP_DIR/race.err"
+[ ! -s "$TMP_DIR/race.err" ] || fail 'transient proc read errors must not leak during repair'
+[ "$(cat "$RESTART_FILE")" = '6' ] || fail 'failed partial read must not hide missing handler'
+[ "$(cat "$COMMIT_FILE")" = '3' ] || fail 'race repair must not change UCI unnecessarily'
+tr '\000' '\n' < "$CMDLINE_FILE" | grep -Fxq "$HANDLER" || fail 'repair must restore the handler'
 
 if grep -Fq 'index_page' "$LOG_FILE"; then
 	fail 'root entry helper must never read or write index_page'
