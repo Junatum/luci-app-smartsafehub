@@ -97,3 +97,15 @@ test('known app names and summaries remain authoritative when the launcher langu
     }
   }finally{for(const [k,d] of Object.entries(saved)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
 });
+
+
+test('sort keeps the native select with a single inset, non-interactive chevron',()=>{
+  const asset=name=>readFileSync(new URL(`../../root/usr/lib/smartsafehub/launcher/${name}`,import.meta.url),'utf8');
+  const html=asset('page-start.html'), css=asset('style.css');
+  assert.match(html,/<label[^>]*for="sort"[^>]*>.*?<\/label><span class="sort-control"><select id="sort">/);
+  assert.match(html,/<\/select><svg class="sort-chevron"[^>]*aria-hidden="true"[^>]*focusable="false"/);
+  assert.equal((html.match(/class="sort-chevron"/g)||[]).length,1);
+  assert.match(css,/\.library-tools \.sort-control select\{[^}]*appearance:none[^}]*padding-right:40px/);
+  assert.match(css,/\.sort-chevron\{[^}]*right:14px[^}]*pointer-events:none/);
+  assert.doesNotMatch(css,/\.library-tools select\{max-width:48%/);
+});
