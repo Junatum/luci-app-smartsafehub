@@ -30,49 +30,23 @@ export PATH="$TMP/bin:$PATH"
 export SMARTSAFEHUB_APPS_RUNTIME_DIR="$TMP/runtime" SMARTSAFEHUB_APPS_LAUNCHER_CACHE="$TMP/launcher.tsv" SMARTSAFEHUB_APPS_WEB_ROOT="$TMP/www" SMARTSAFEHUB_APPS_PACKAGE_LIST_DIR="$TMP/lists"
 export SMARTSAFEHUB_APPS_MANAGER_BIN="$ROOT/root/usr/libexec/smartsafehub-apps-manager"
 export SMARTSAFEHUB_LAUNCHER_ASSETS="$ROOT/root/usr/lib/smartsafehub/launcher"
-export SMARTSAFEHUB_APPS_ICON_DIR="$TMP/icons" TEST_ICON_REQUESTS="$TMP/icon-requests" TEST_ICON_PNG="$TMP/icon.png" TEST_ICON_MODE=healthy
-export SMARTSAFEHUB_HTTP_CURL_BIN="$TMP/bin/icon-curl"
-: > "$TEST_ICON_REQUESTS"
-# Real 256x256 RGB PNG fixture, stdlib only (no Pillow dependency).
-python3 - "$TEST_ICON_PNG" <<'PYPNG'
-import struct,sys,zlib
-from pathlib import Path
-def chunk(kind,data):
-    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
-raw=(b'\0'+b'\x63\x78\xb5'*256)*256
-Path(sys.argv[1]).write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',256,256,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
-PYPNG
-# Test host hexdump is not guaranteed (stock OpenWrt provides it).
-cat > "$TMP/bin/hexdump" <<'EOF'
-#!/usr/bin/python3
-import sys
-assert sys.argv[1:4]==['-n','24','-ve']
-with open(sys.argv[-1],'rb') as f: print(f.read(24).hex(),end='')
-EOF
-cat > "$TMP/bin/icon-curl" <<'EOF'
+# The public page may only request the existing bounded catalog job, never
+# fetch icon bytes or launch a caller-selected command.
+export SMARTSAFEHUB_LAUNCHER_JOBS_BIN="$TMP/bin/jobs" TEST_JOB_REQUESTS="$TMP/job-requests"
+export SMARTSAFEHUB_HTTP_CURL_BIN="$TMP/bin/no-network" TEST_NETWORK_REQUESTS="$TMP/network-requests"
+: > "$TEST_JOB_REQUESTS"
+: > "$TEST_NETWORK_REQUESTS"
+cat > "$TMP/bin/jobs" <<'EOF'
 #!/bin/sh
-[ "$1" = --disable ] || exit 1
-out=''; limit=''; url=''; redirect=0
-while [ "$#" -gt 0 ]; do
- case "$1" in
-  --output) out="$2"; shift;;
-  --max-filesize) limit="$2"; shift;;
-  --max-redirs) [ "$2" = 0 ] || exit 1; redirect=1; shift;;
-  https://*) url="$1";;
- esac
- shift
-done
-[ "$redirect" = 1 ] && [ "$limit" -le 2097152 ] && [ -n "$out" ] || exit 1
-case "$url" in https://www.smartsafehub.com/media/app-icons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png) ;; *) exit 1;; esac
-printf '%s\n' "$url" >> "$TEST_ICON_REQUESTS"
-case "$TEST_ICON_MODE" in
- healthy) cp "$TEST_ICON_PNG" "$out";;
- corrupt) printf '<svg><script>alert(1)</script></svg>' > "$out";;
- oversized) dd if=/dev/zero of="$out" bs=1024 count=2049 2>/dev/null;;
- *) exit 1;;
-esac
-printf 200
+[ "$#" -eq 2 ] && [ "$1" = ensure ] && [ "$2" = catalog ] || exit 1
+printf '%s\n' "$*" >> "$TEST_JOB_REQUESTS"
 EOF
+cat > "$TMP/bin/no-network" <<'EOF'
+#!/bin/sh
+printf 'unexpected network request\n' >> "$TEST_NETWORK_REQUESTS"
+exit 1
+EOF
+chmod +x "$TMP/bin/jobs" "$TMP/bin/no-network"
 export TEST_DNS_RUNNING=1 TEST_LAN_IP=192.168.44.1 TEST_PEER_DEV=br-lan TEST_ROUTE_VIA='' TEST_STATE="$TMP/dns" TEST_RELOAD="$TMP/reloads" TEST_DNS_ANSWER="$TMP/answer" TEST_DNS_MODE="$TMP/mode" TEST_COMMITS="$TMP/commits"
 cat > "$TMP/bin/jsonfilter" <<'PY'
 #!/usr/bin/python3
@@ -262,9 +236,9 @@ chmod +x "$TMP/www/cgi-bin/arcdrop"
 expect_lines 2 "$TMP/out"
 grep -q '^arcdrop' "$TMP/out"
 grep -q '^future-game' "$TMP/out"
-stage='catalog metadata, icon cache and legacy format'
+stage='catalog metadata, direct icon URLs and legacy format'
 "$manager" launcher-details > "$TMP/details"
-grep -Fq "$(printf 'future-game\t<script>alert(1)</script>\tentertainment\t<img src=x onerror=alert(1)>\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png')" "$TMP/details"
+grep -Fq "$(printf 'future-game\t<script>alert(1)</script>\tentertainment\t<img src=x onerror=alert(1)>\thttps://www.smartsafehub.com/media/app-icons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png')" "$TMP/details"
 grep -Fq "$(printf 'arcdrop\tArcDrop\tutilities\t-\t-')" "$TMP/details"
 cp "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE" "$TMP/new-cache"
 # r14 caches remain usable offline and do not misparse missing fields.
@@ -273,23 +247,38 @@ cut -f1-3 "$TMP/new-cache" > "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
 expect_lines 2 "$TMP/details"
 grep -Fq "$(printf 'arcdrop\tArcDrop\tutilities\t-\t-')" "$TMP/details"
 cp "$TMP/new-cache" "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
-"$manager" launcher-icons
-expect_lines 1 "$TEST_ICON_REQUESTS"
-icon_path="$("$manager" launcher-icon-path future-game)"
-cmp -s "$icon_path" "$TEST_ICON_PNG"
-"$manager" launcher-icons
-expect_lines 1 "$TEST_ICON_REQUESTS"
-! "$manager" launcher-icon-path arcdrop || exit 1
-! "$manager" launcher-icon-path ../future-game || exit 1
-# Untrusted, oversized or corrupt response is never published; retries bounded.
-rm "$icon_path"
-( export TEST_ICON_MODE=corrupt; "$manager" launcher-icons )
-[ ! -e "$icon_path" ]
-( export TEST_ICON_MODE=oversized; "$manager" launcher-icons )
-[ ! -e "$icon_path" ]
-"$manager" launcher-icons
-expect_lines 4 "$TEST_ICON_REQUESTS"
-cmp -s "$icon_path" "$TEST_ICON_PNG"
+# r15 basename cache converts to the exact same URL while offline.
+sed 's#https://www.smartsafehub.com/media/app-icons/##g' "$TMP/new-cache" > "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+"$manager" launcher-details > "$TMP/details"
+grep -Fq 'https://www.smartsafehub.com/media/app-icons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png' "$TMP/details"
+cp "$TMP/new-cache" "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+# A changed Hub URL must be reflected without an image download or install.
+cp "$TMP/runtime/apps-catalog.json" "$TMP/original-catalog"
+sed 's/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccccccccc/g' "$TMP/original-catalog" > "$TMP/runtime/apps-catalog.json"
+"$manager" launcher-cache
+"$manager" launcher-details > "$TMP/details"
+grep -Fq 'https://www.smartsafehub.com/media/app-icons/cccccccccccccccccccccccccccccccc.png' "$TMP/details"
+! grep -Fq 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png' "$TMP/details" || exit 1
+# Reject query, credentials, nested path, non-HTTPS, and arbitrary hosts.
+python3 - "$TMP/original-catalog" "$TMP" <<'PYURL'
+import json,sys
+from pathlib import Path
+source=json.loads(Path(sys.argv[1]).read_text())
+base='https://www.smartsafehub.com/media/app-icons/'
+key='a'*32+'.png'
+for i,url in enumerate([base+key+'?v=1', base+'nested/'+key, base+key+'#x', base+key+'" onerror="x', 'http://www.smartsafehub.com/media/app-icons/'+key, 'https://www.smartsafehub.com@evil.example/media/app-icons/'+key, base+key.replace('.png','.svg')]):
+    source['apps'][0]['icon_image_url']=url
+    (Path(sys.argv[2])/f'bad-url-{i}.json').write_text(json.dumps(source))
+PYURL
+for fixture in "$TMP"/bad-url-*.json; do
+ cp "$fixture" "$TMP/runtime/apps-catalog.json"
+ "$manager" launcher-cache
+ "$manager" launcher-details > "$TMP/details"
+ grep -Fq "$(printf 'future-game\t<script>alert(1)</script>\tentertainment\t<img src=x onerror=alert(1)>\t-')" "$TMP/details"
+done
+sed 's/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccccccccc/g' "$TMP/original-catalog" > "$TMP/runtime/apps-catalog.json"
+"$manager" launcher-cache
+[ ! -s "$TEST_NETWORK_REQUESTS" ]
 stage='offline app list'
 rm "$TMP/runtime/apps-catalog.json"
 "$manager" launcher-list > "$TMP/out"
@@ -330,9 +319,11 @@ grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"
 ! grep -Fq '<script>' "$TMP/page" || exit 1
 grep -Fq '&lt;img src=x onerror=alert(1)&gt;' "$TMP/page"
 ! grep -Fq '<img src=x onerror=alert(1)>' "$TMP/page" || exit 1
-grep -Fq 'src="/cgi-bin/smartsafehub-app-launcher/icon/future-game"' "$TMP/page"
+grep -Fq 'src="https://www.smartsafehub.com/media/app-icons/cccccccccccccccccccccccccccccccc.png"' "$TMP/page"
 grep -Fq 'src="/cgi-bin/smartsafehub-app-launcher/launcher.mjs"' "$TMP/page"
-grep -Fq "script-src 'self'; style-src 'self'; img-src 'self'" "$TMP/page"
+grep -Fq "script-src 'self'; style-src 'self'; img-src 'self' https://www.smartsafehub.com/media/app-icons/;" "$TMP/page"
+grep -Fq 'referrerpolicy="no-referrer"' "$TMP/page"
+expect_lines 1 "$TEST_JOB_REQUESTS"
 ! grep -Fq 'https://evil.example' "$TMP/page" || exit 1
 ! grep -Fq '/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
@@ -340,17 +331,12 @@ stage='local assets and icon ACL'
 expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css
 expect_cgi 'Content-Type: text/javascript' PATH_INFO=/launcher.mjs
 expect_cgi 'Content-Type: image/svg+xml' PATH_INFO=/qr.svg
-expect_cgi 'Content-Type: image/png' PATH_INFO=/icon/future-game
-python3 - "$TMP/page" "$TEST_ICON_PNG" <<'PYPNG'
-from pathlib import Path
-import sys
-assert Path(sys.argv[1]).read_bytes().split(b'\r\n\r\n',1)[1]==Path(sys.argv[2]).read_bytes()
-PYPNG
+expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
 expect_cgi '404 Not Found' PATH_INFO=/icon/arcdrop
 expect_cgi '404 Not Found' PATH_INFO=/icon/uninstalled
 expect_cgi '404 Not Found' PATH_INFO=/icon/../future-game
 expect_cgi '403 Forbidden' PATH_INFO=/style.css TEST_PEER_DEV=eth0
-expect_cgi '403 Forbidden' PATH_INFO=/icon/future-game HTTP_HOST=evil.example
+expect_cgi '403 Forbidden' PATH_INFO=/qr.svg HTTP_HOST=evil.example
 expect_cgi '405 Method Not Allowed' PATH_INFO=/launcher.mjs REQUEST_METHOD=POST
 expect_cgi '404 Not Found' PATH_INFO=/qr.svg QUERY_STRING=foo
 expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css REQUEST_METHOD=HEAD
@@ -359,7 +345,8 @@ from pathlib import Path
 import sys
 assert Path(sys.argv[1]).read_bytes().endswith(b'\r\n\r\n')
 PYHEAD
-expect_lines 4 "$TEST_ICON_REQUESTS"
+expect_lines 1 "$TEST_JOB_REQUESTS"
+[ ! -s "$TEST_NETWORK_REQUESTS" ]
 stage='launcher changed LAN IP'
 expect_cgi_page 'http://10.20.30.1/future-game/' TEST_LAN_IP=10.20.30.1 SERVER_ADDR=10.20.30.1 REMOTE_ADDR=10.20.30.20
 stage='launcher IPv6 destination'
@@ -377,13 +364,14 @@ expect_cgi '405 Method Not Allowed' REQUEST_METHOD=POST
 stage='launcher path and query restriction'
 expect_cgi '404 Not Found' PATH_INFO=/extra
 expect_cgi '404 Not Found' QUERY_STRING=foo
+expect_cgi 'Content-Type: text/html' REQUEST_METHOD=HEAD
+expect_lines 4 "$TEST_JOB_REQUESTS"
+[ ! -s "$TEST_NETWORK_REQUESTS" ]
 stage='launcher removal and empty list'
 rm "$TMP/lists/future-game.list"
 "$manager" launcher-list > "$TMP/out"
 ! grep -q '^future-game' "$TMP/out" || exit 1
 expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
-"$manager" launcher-icons
-[ ! -e "$icon_path" ]
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
 expect_cgi_page '열 수 있는 앱이 없습니다'
 stage='exact resource allowlist'
@@ -392,9 +380,9 @@ import json,re,sys
 with open(sys.argv[1]) as f: handler=json.load(f)
 pattern=handler['request'][0][2][3][1][1][2]
 base='/cgi-bin/smartsafehub-app-launcher'
-for suffix in ['', '/style.css','/launcher.mjs','/qr.svg','/icon/future-game']:
+for suffix in ['', '/style.css','/launcher.mjs','/qr.svg']:
     assert re.fullmatch(pattern,base+suffix), suffix
-for suffix in ['/styleXcss','/style.css?foo','/icon/../luci','/icon/'+('a'*81),'/icon/a%2fb','/unknown','/style.css/']:
+for suffix in ['/styleXcss','/style.css?foo','/icon/future-game','/icon/../luci','/icon/'+('a'*81),'/icon/a%2fb','/unknown','/style.css/']:
     assert not re.fullmatch(pattern,base+suffix), suffix
 PYROUTE
 stage='uhttpd routing integration'
@@ -422,9 +410,9 @@ try:
         except OSError: time.sleep(.05)
     for host in ['apps.smartsafehub.com','APPS.SmartSafeHub.COM:80','apps.smartsafehub.com.']:
         status,body=request(host,'/'); assert status==200 and b'LAUNCHER' in body,(host,status,body)
-        for asset in ['/style.css','/launcher.mjs','/qr.svg','/icon/future-game']:
+        for asset in ['/style.css','/launcher.mjs','/qr.svg']:
             status,body=request(host,'/cgi-bin/smartsafehub-app-launcher'+asset); assert status==200 and ('LAUNCHER:'+asset).encode() in body,(host,asset,status,body)
-        for path in ['/cgi-bin/luci/','/cgi-bin/arcdrop','/ubus','/secret.txt','/%63gi-bin/luci/','/cgi-bin/smartsafehub-app-launcher/../luci/','/cgi-bin/smartsafehub-app-launcher/icon/../luci','/cgi-bin/smartsafehub-app-launcher/style.css?x=1','/cgi-bin/smartsafehub-app-launcher/secret.txt','/?x=1']:
+        for path in ['/cgi-bin/luci/','/cgi-bin/arcdrop','/ubus','/secret.txt','/%63gi-bin/luci/','/cgi-bin/smartsafehub-app-launcher/../luci/','/cgi-bin/smartsafehub-app-launcher/icon/future-game','/cgi-bin/smartsafehub-app-launcher/icon/../luci','/cgi-bin/smartsafehub-app-launcher/style.css?x=1','/cgi-bin/smartsafehub-app-launcher/secret.txt','/?x=1']:
             status,body=request(host,path); assert status==403 and b'PRIVATE' not in body and b'MANAGEMENT' not in body,(host,path,status,body)
     status,body=request('192.168.1.1','/'); assert status==200 and b'MANAGEMENT' in body,(status,body)
     status,body=request('192.168.1.1','/cgi-bin/smartsafehub-app-launcher'); assert status==200 and b'LAUNCHER' in body

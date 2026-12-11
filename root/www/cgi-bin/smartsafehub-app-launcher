@@ -15,8 +15,6 @@ case "${REQUEST_METHOD:-}" in GET|HEAD) ;; *) reject '405 Method Not Allowed' 'M
 asset="${PATH_INFO:-}"
 case "$asset" in
  ''|/style.css|/launcher.mjs|/qr.svg) ;;
- /icon/*) slug="${asset#/icon/}"; case "$slug" in ''|*[!a-z0-9-]*|-*|*-) reject '404 Not Found' 'Not found';; esac
-  [ "${#slug}" -le 80 ] || reject '404 Not Found' 'Not found';;
  *) reject '404 Not Found' 'Not found';;
 esac
 case "${REMOTE_ADDR:-}" in ''|*[!0-9a-fA-F:.]*) reject '403 Forbidden' 'LAN only';; esac
@@ -60,7 +58,6 @@ if [ -n "$asset" ]; then
   /style.css) file="$assets/style.css"; mime='text/css; charset=UTF-8';;
   /launcher.mjs) file="$assets/launcher.mjs"; mime='text/javascript; charset=UTF-8';;
   /qr.svg) file="$assets/qr.svg"; mime='image/svg+xml';;
-  /icon/*) file="$("$MANAGER" launcher-icon-path "$slug" 2>/dev/null)" || reject '404 Not Found' 'Not found'; mime='image/png';;
  esac
  [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || reject '404 Not Found' 'Not found'
  printf 'Content-Type: %s\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n' "$mime"
@@ -68,8 +65,12 @@ if [ -n "$asset" ]; then
  cat "$file"
  exit 0
 fi
-printf 'Content-Type: text/html; charset=UTF-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src '\''none'\''; script-src '\''self'\''; style-src '\''self'\''; img-src '\''self'\''; base-uri '\''none'\''; form-action '\''none'\''; frame-ancestors '\''none'\''\r\n\r\n'
+printf 'Content-Type: text/html; charset=UTF-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src '\''none'\''; script-src '\''self'\''; style-src '\''self'\''; img-src '\''self'\'' https://www.smartsafehub.com/media/app-icons/; base-uri '\''none'\''; form-action '\''none'\''; frame-ancestors '\''none'\''\r\n\r\n'
 [ "$REQUEST_METHOD" != HEAD ] || exit 0
+# Reuse the existing single-flight catalog job (10-minute success TTL and
+# bounded error backoff). Never wait for network I/O or accept a URL from LAN.
+JOBS="${SMARTSAFEHUB_LAUNCHER_JOBS_BIN:-/usr/libexec/smartsafehub-rpc-jobs}"
+if [ -x "$JOBS" ]; then "$JOBS" ensure catalog >/dev/null 2>&1 || :; fi
 cat "$assets/page-start.html"
 rows="$("$MANAGER" launcher-details 2>/dev/null || :)"
 if [ -z "$rows" ]; then
@@ -97,11 +98,18 @@ else
    *) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="9" y="9" width="12" height="12" rx="3" fill="currentColor"/><rect x="27" y="9" width="12" height="12" rx="3" fill="currentColor"/><rect x="9" y="27" width="12" height="12" rx="3" fill="currentColor"/><rect x="27" y="27" width="12" height="12" rx="3" fill="currentColor"/></svg>';;
   esac
   printf '</span>'
-  # Only a validated cached icon is served. The browser falls back to the
-  # graphic if the file disappears between page render and image request.
-  if [ "$icon" != - ] && "$MANAGER" launcher-icon-path "$slug" >/dev/null 2>&1; then
-   printf '<img class="official-icon" src="/cgi-bin/smartsafehub-app-launcher/icon/%s" alt="" width="96" height="96" loading="lazy" decoding="async">' "$slug"
-  fi
+  # Defense in depth: only the exact Hub PNG path, even if a fixture or
+  # corrupted display snapshot bypasses the manager's URL validation.
+  prefix='https://www.smartsafehub.com/media/app-icons/'
+  case "$icon" in
+   "$prefix"*.png)
+    key="${icon#"$prefix"}"; key="${key%.png}"
+    case "$key" in ''|*[!a-f0-9]*) ;; *)
+     if [ "${#key}" -eq 32 ]; then
+      printf '<img class="official-icon" src="%s" alt="" width="96" height="96" loading="lazy" decoding="async" referrerpolicy="no-referrer">' "$icon"
+     fi;;
+    esac;;
+  esac
   case "$category" in entertainment) category_label='게임';; utilities) category_label='유용한 도구';; network) category_label='네트워크';; security) category_label='보안';; smart_home) category_label='스마트홈';; *) category_label='기타';; esac
   printf '</div><div class="app-info"><span class="category" data-category-label="%s">%s</span><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="launch">실행하기</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$title" "$desc"
  done

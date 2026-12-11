@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-smartsafehub
 PKG_VERSION:=0.2.37
-PKG_RELEASE:=15
+PKG_RELEASE:=16
 
 PKG_MAINTAINER:=Beomjun Kang <kals323@gmail.com>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -46,6 +46,15 @@ define Package/luci-app-smartsafehub/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	mkdir -p /tmp/smartsafehub
+	# Retire r15's local icon cache; do not touch other app or user files.
+	if [ -d /etc/smartsafehub/apps-launcher-icons ] && [ ! -L /etc/smartsafehub/apps-launcher-icons ]; then
+		for icon in /etc/smartsafehub/apps-launcher-icons/*.png; do
+			key="$${icon##*/}"; key="$${key%.png}"
+			case "$$key" in ''|*[!a-f0-9]*) continue;; esac
+			[ "$${#key}" -eq 32 ] && rm -f "$$icon" || true
+		done
+		rmdir /etc/smartsafehub/apps-launcher-icons 2>/dev/null || true
+	fi
 	# Drop the temporary diagnostic created by older Apps size queries.
 	rm -f /tmp/smartsafehub/apps-size-diagnostics.tsv
 	uci -q delete smartsafehub.firmware.check_enabled >/dev/null 2>&1 || true
