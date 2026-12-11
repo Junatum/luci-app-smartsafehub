@@ -50,5 +50,7 @@ bytes="$(wc -c < "$tmp" | tr -d ' ')"
 mv -f "$tmp" "$RUNTIME_DIR/apps-catalog.json"
 # Best-effort offline launcher projection; never affects catalog success.
 manager="${SMARTSAFEHUB_APPS_MANAGER_BIN:-/usr/libexec/smartsafehub-apps-manager}"
-[ ! -x "$manager" ] || "$manager" launcher-cache >/dev/null 2>&1 || true
+if [ -x "$manager" ] && "$manager" launcher-cache >/dev/null 2>&1; then
+ "$manager" launcher-icons >/dev/null 2>&1 || true
+fi
 exit 0

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Local-only progressive enhancement. No network APIs, remote scripts or HTML interpolation.
+const translations = {
+  ko: {language:'언어',theme:'테마 전환',share:'공유',eyebrow:'YOUR PERSONAL APP SPACE',hero:'일상을 더 즐겁게.',heroDesc:'게임부터 유용한 도구까지, 우리 집에서 만나는 작은 즐거움.',connected:'SmartSafeHub 연결됨',myApps:'내 앱',libraryDesc:'설치된 앱을 바로 실행하세요.',search:'앱 검색',sort:'정렬',defaultSort:'기본 순서',nameSort:'이름순',recentSort:'최근 실행순',favoriteSort:'즐겨찾기 우선',all:'전체',favorites:'즐겨찾기',recents:'최근 실행',entertainment:'게임',utilities:'유용한 도구',network:'네트워크',security:'보안',smart_home:'스마트홈',other:'기타',launch:'실행하기',noApps:'열 수 있는 앱이 없습니다.',noAppsHelp:'공유기 관리 화면의 Apps에서 앱을 설치하거나 앱 목록을 새로고침해 주세요.',noResults:'표시할 앱이 없습니다.',noResultsHelp:'다른 검색어나 필터를 선택해 주세요.',showAll:'모든 앱 보기',bookmark:'언제든 다시 찾아오세요.',bookmarkHelp:'이 페이지를 즐겨찾기에 추가하면 더 쉽게 이용할 수 있어요.',shareTitle:'우리 집 앱 공유하기',shareHelp:'SmartSafeHub 네트워크에 연결한 뒤 카메라로 QR 코드를 스캔하세요.',address:'접속 주소',copy:'주소 복사',copied:'주소를 복사했어요.',copyManual:'선택된 주소를 직접 복사해 주세요.',close:'닫기',addFavorite:'즐겨찾기에 추가',removeFavorite:'즐겨찾기에서 제거',count:(n,total)=>`${n} / ${total}개의 앱`,generic:'우리 집에서 바로 이용할 수 있는 앱입니다.'},
+  en: {language:'Language',theme:'Switch theme',share:'Share',eyebrow:'YOUR PERSONAL APP SPACE',hero:'Make everyday more fun.',heroDesc:'From games to useful tools, discover a little joy at home.',connected:'Connected to SmartSafeHub',myApps:'My apps',libraryDesc:'Open your installed apps.',search:'Search apps',sort:'Sort',defaultSort:'Default order',nameSort:'Name',recentSort:'Recently opened',favoriteSort:'Favorites first',all:'All',favorites:'Favorites',recents:'Recent',entertainment:'Games',utilities:'Utilities',network:'Network',security:'Security',smart_home:'Smart home',other:'Other',launch:'Open app',noApps:'No apps available.',noAppsHelp:'Install apps or refresh the app list in the router’s Apps menu.',noResults:'No matching apps.',noResultsHelp:'Try a different search or filter.',showAll:'Show all apps',bookmark:'Come back anytime.',bookmarkHelp:'Bookmark this page to find your apps again easily.',shareTitle:'Share your apps',shareHelp:'Connect to the SmartSafeHub network and scan this QR code with your camera.',address:'App address',copy:'Copy address',copied:'Address copied.',copyManual:'Copy the selected address manually.',close:'Close',addFavorite:'Add to favorites',removeFavorite:'Remove from favorites',count:(n,total)=>`${n} of ${total} apps`,generic:'An app ready to use at home.'},
+  ja: {language:'言語',theme:'テーマ切替',share:'共有',eyebrow:'YOUR PERSONAL APP SPACE',hero:'毎日をもっと楽しく。',heroDesc:'ゲームから便利なツールまで、おうちで楽しめるアプリ。',connected:'SmartSafeHub に接続済み',myApps:'マイアプリ',libraryDesc:'インストール済みのアプリを開けます。',search:'アプリを検索',sort:'並べ替え',defaultSort:'標準',nameSort:'名前順',recentSort:'最近使った順',favoriteSort:'お気に入り優先',all:'すべて',favorites:'お気に入り',recents:'最近使ったアプリ',entertainment:'ゲーム',utilities:'便利なツール',network:'ネットワーク',security:'セキュリティ',smart_home:'スマートホーム',other:'その他',launch:'アプリを開く',noApps:'利用できるアプリがありません。',noAppsHelp:'ルーターの Apps メニューでアプリをインストールするか、一覧を更新してください。',noResults:'該当するアプリがありません。',noResultsHelp:'検索条件やフィルターを変更してください。',showAll:'すべてのアプリを表示',bookmark:'いつでもまた開けます。',bookmarkHelp:'このページをブックマークすると便利です。',shareTitle:'アプリを共有',shareHelp:'SmartSafeHub のネットワークに接続し、カメラで QR コードを読み取ってください。',address:'接続先',copy:'アドレスをコピー',copied:'コピーしました。',copyManual:'選択されたアドレスを手動でコピーしてください。',close:'閉じる',addFavorite:'お気に入りに追加',removeFavorite:'お気に入りから削除',count:(n,total)=>`${total} 件中 ${n} 件`,generic:'おうちで利用できるアプリです。'},
+};
+// The Hub currently sends a single name/summary. Localized descriptions for
+// known first-party apps are optional; new apps use their catalog text verbatim.
+const copy = {
+  'retro-arcade': {ko:['레트로 아케이드','추억 속 클래식 아케이드 게임을 다시 만나보세요.'],en:['Retro Arcade','Rediscover the classic arcade games you love.'],ja:['レトロアーケード','懐かしのアーケードゲームをもう一度。']},
+  'merge-it': {ko:['Merge it','숫자를 합치고 더 높은 점수에 도전하세요.'],en:['Merge it','Merge numbers and beat your high score.'],ja:['Merge it','数字を合体させてハイスコアに挑戦。']},
+  sudoku: {ko:['Sudoku','하루 한 번, 두뇌를 깨우는 숫자 퍼즐.'],en:['Sudoku','Give your brain a daily number puzzle.'],ja:['Sudoku','毎日の脳トレにぴったりの数字パズル。']},
+  'block-puzzle': {ko:['Block Puzzle','블록을 맞추고 빈 공간을 채우는 재미.'],en:['Block Puzzle','Fit blocks together and clear the board.'],ja:['Block Puzzle','ブロックを組み合わせてマスを埋めよう。']},
+  'potion-sort': {ko:['Potion Sort','물약을 색깔별로 정리하는 마법 퍼즐.'],en:['Potion Sort','Sort colorful potions in a magical puzzle.'],ja:['Potion Sort','色ごとに魔法の薬を仕分けるパズル。']},
+  'image-studio': {ko:['Image Studio','사진을 편집하고 이미지 크기와 용량을 줄여보세요.'],en:['Image Studio','Edit, resize and optimize your images.'],ja:['Image Studio','画像の編集・リサイズ・最適化を手軽に。']},
+  'pdf-studio': {ko:['PDF Studio','우리 집에서 PDF 문서를 간편하게 작업하세요.'],en:['PDF Studio','Work with PDF documents right at home.'],ja:['PDF Studio','PDF 文書をおうちで手軽に編集。']},
+  arcdrop: {ko:['ArcDrop','같은 네트워크의 기기끼리 파일을 공유하세요.'],en:['ArcDrop','Share files between devices on your network.'],ja:['ArcDrop','同じネットワークの端末同士でファイルを共有。']},
+};
+const validId = id => typeof id === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/.test(id);
+export function normalizeState(value, ids, fallbackLanguage='ko') {
+  const allowed = new Set(ids);
+  const list = data => [...new Set(Array.isArray(data) ? data.slice(0,100).filter(id=>validId(id)&&allowed.has(id)) : [])];
+  const v = value && typeof value==='object' ? value : {};
+  return {language:Object.hasOwn(translations,v.language)?v.language:(Object.hasOwn(translations,fallbackLanguage)?fallbackLanguage:'ko'),theme:['light','dark'].includes(v.theme)?v.theme:null,sort:['default','name','recent','favorite'].includes(v.sort)?v.sort:'default',favorites:list(v.favorites),recent:list(v.recent).slice(0,20)};
+}
+export function selectApps(apps,state,filter,query) {
+  const needle = query.trim().toLocaleLowerCase(state.language);
+  const match = apps.filter(a => (filter==='all'||(filter==='favorite'?state.favorites.includes(a.id):filter==='recent'?state.recent.includes(a.id):a.category===filter)) && (!needle || `${a.name} ${a.description} ${a.id} ${translations[state.language][a.category]||''}`.toLocaleLowerCase(state.language).includes(needle)));
+  const rank = id => {const i=state.recent.indexOf(id);return i<0?Infinity:i;};
+  const sort = filter==='recent'&&state.sort==='default'?'recent':state.sort;
+  return match.sort((a,b)=>sort==='name'?a.name.localeCompare(b.name,state.language)||a.index-b.index:sort==='recent'?(rank(a.id)-rank(b.id)||a.index-b.index):sort==='favorite'?(Number(state.favorites.includes(b.id))-Number(state.favorites.includes(a.id))||a.index-b.index):a.index-b.index);
+}
+export function recordRecent(state,id) {
+  if (!validId(id)) return;
+  state.recent=[id,...state.recent.filter(item=>item!==id)].slice(0,20);
+}
+export function initLauncher(doc=document) {
+  const get = id=>doc.getElementById(id);
+  const cards=Array.from(doc.querySelectorAll('.app-card')).map((el,index)=>({el,index,id:el.dataset.id,category:el.dataset.category,originalName:el.querySelector('.app-name').textContent,originalDescription:el.querySelector('.description').textContent}));
+  const key='smartsafehub.launcher.v1';
+  const ids=cards.map(a=>a.id);
+  let raw;
+  try {raw=JSON.parse(localStorage.getItem(key)||'null');} catch {raw=null;}
+  const state=normalizeState(raw,ids,(navigator.language||'ko').split('-')[0]);
+  let filter='all';
+  const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{/* browsing/storage restrictions must not prevent app launch */}};
+  const t=()=>translations[state.language];
+  function applyTheme(){if(state.theme) doc.documentElement.dataset.theme=state.theme;else delete doc.documentElement.dataset.theme;get('theme').querySelector('span').textContent=(state.theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'☀':'☾';}
+  function render(){
+    const matched=selectApps(cards,state,filter,get('search').value),visible=new Set(matched.map(a=>a.id));
+    for (const app of cards){app.el.hidden=!visible.has(app.id);const button=app.el.querySelector('.favorite');const active=state.favorites.includes(app.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label',`${app.name}: ${active?t().removeFavorite:t().addFavorite}`);button.querySelector('span').textContent=active?'★':'☆';}
+    const grid=get('apps');const ordered=[...matched,...cards.filter(a=>!visible.has(a.id))];
+    // Avoid moving focused nodes when order is unchanged.
+    if(ordered.some((a,i)=>grid.children[i]!==a.el)) {const active=doc.activeElement;for(const app of ordered)grid.append(app.el);if(active?.isConnected && !active.closest('[hidden]'))active.focus({preventScroll:true});}
+    get('app-count').textContent=t().count(matched.length,cards.length);
+    get('no-results').hidden=cards.length===0||matched.length!==0;
+    for(const button of doc.querySelectorAll('[data-filter]'))button.setAttribute('aria-pressed',String(button.dataset.filter===filter));
+  }
+  function applyLanguage(){
+    doc.documentElement.lang=state.language;get('language').value=state.language;
+    for(const el of doc.querySelectorAll('[data-i18n]')){const value=t()[el.dataset.i18n];if(typeof value==='string')el.textContent=value;}
+    get('search').placeholder=t().search;get('search').setAttribute('aria-label',t().search);get('theme').setAttribute('aria-label',t().theme);get('close-share').setAttribute('aria-label',t().close);
+    for(const app of cards){const known=copy[app.id]?.[state.language];app.name=known?.[0]||app.originalName;app.description=known?.[1]||app.originalDescription||t().generic;app.el.querySelector('.app-name').textContent=app.name;app.el.querySelector('.description').textContent=app.description;app.el.querySelector('.category').textContent=t()[app.category]||t().other;}
+    render();
+  }
+  for(const app of cards){const button=app.el.querySelector('.favorite');button.hidden=false;button.addEventListener('click',()=>{state.favorites=state.favorites.includes(app.id)?state.favorites.filter(id=>id!==app.id):[app.id,...state.favorites];save();render();if(app.el.hidden)get('filters').querySelector('[aria-pressed=true]')?.focus();});
+    const link=app.el.querySelector('.app');const opened=()=>{recordRecent(state,app.id);save();};link.addEventListener('click',opened);link.addEventListener('auxclick',event=>{if(event.button===1)opened();});
+    const img=app.el.querySelector('.official-icon');if(img){const hide=()=>{img.hidden=true;};img.addEventListener('error',hide);if(img.complete&&img.naturalWidth===0)hide();}
+  }
+  for(const id of ['preferences','library-tools','filters'])get(id).hidden=false;
+  for(const button of doc.querySelectorAll('[data-filter]')){const category=button.dataset.filter;if(!['all','favorite','recent'].includes(category)&&!cards.some(a=>a.category===category))button.hidden=true;button.addEventListener('click',()=>{filter=category;render();});}
+  const separator=doc.querySelector('.filter-divider');if(!cards.length)separator.hidden=true;
+  get('search').addEventListener('input',render);get('sort').value=state.sort;get('sort').addEventListener('change',()=>{state.sort=get('sort').value;save();render();});get('reset').addEventListener('click',()=>{filter='all';get('search').value='';render();get('search').focus();});
+  get('language').addEventListener('change',()=>{state.language=get('language').value;save();applyLanguage();});
+  get('theme').addEventListener('click',()=>{const current=state.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');state.theme=current==='dark'?'light':'dark';save();applyTheme();});
+  const dialog=get('share-dialog');get('share').addEventListener('click',()=>{get('copy-status').textContent='';dialog.showModal();});get('close-share').addEventListener('click',()=>dialog.close());dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});
+  get('copy').addEventListener('click',async()=>{const input=get('share-url');let ok=false;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(input.value);ok=true;}else{input.focus();input.select();ok=doc.execCommand('copy');}}catch{/* HTTP or browser permissions */}if(!ok){input.focus();input.select();}get('copy-status').textContent=ok?t().copied:t().copyManual;});
+  applyTheme();applyLanguage();save();
+  // A back/forward cache restore needs to reflect the most recent launch.
+  window.addEventListener('pageshow',event=>{if(event.persisted)render();});
+}
+if(typeof document!=='undefined')initLauncher();

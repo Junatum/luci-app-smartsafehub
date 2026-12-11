@@ -28,6 +28,7 @@ LOCK="$RUNTIME/apps-operation.lock"
 STATE="$RUNTIME/apps-operation.state"
 CATALOG="$RUNTIME/apps-catalog.json"
 LAUNCHER_CACHE="${SMARTSAFEHUB_APPS_LAUNCHER_CACHE:-/etc/smartsafehub/apps-launcher.tsv}"
+ICON_DIR="${SMARTSAFEHUB_APPS_ICON_DIR:-$(dirname "$LAUNCHER_CACHE")/apps-launcher-icons}"
 
 field() { "$JSONFILTER" -i "$1" -e "$2" 2>/dev/null | head -n 1; }
 # A wildcard expression returns multiple app IDs. Scalar fields above must
@@ -547,6 +548,48 @@ web_ui_package() {
  return 1
 }
 
+# Display fields never authorize a package or route. Keep TSV fields nonempty
+# (POSIX read collapses consecutive tab separators) and strip controls.
+launcher_text() {
+ "$JSONFILTER" -i "$CATALOG" -e "$1" 2>/dev/null | LC_ALL=C awk -v max="$2" '
+  { gsub(/[[:cntrl:]]/, " "); if (NR == 1 && length($0) <= max) printf "%s", $0 }
+ '
+}
+launcher_category() {
+ case "$1" in entertainment|utilities|network|security|smart_home|other) printf '%s' "$1";;
+  iot) printf smart_home;;
+  *)
+   case "$2" in
+    retro-arcade|merge-it|sudoku|block-puzzle|potion-sort) printf entertainment;;
+    image-studio|pdf-studio|qr-studio|arcdrop) printf utilities;;
+    *) printf other;;
+   esac;;
+ esac
+}
+launcher_icon_key() (
+ case "$1" in *.png) key="${1%.png}";; *) return 1;; esac
+ [ "${#key}" -eq 32 ] || return 1
+ case "$key" in *[!a-f0-9]*) return 1;; esac
+)
+# The Hub re-encodes uploaded icons into single-frame 256–512px PNGs.
+# Validate signature and IHDR locally too; do not accept arbitrary SVG/HTML.
+launcher_png_header() (
+ header="$(hexdump -n 24 -ve '1/1 "%02x"' "$1" 2>/dev/null)" || return 1
+ case "$header" in 89504e470d0a1a0a0000000d49484452????????????????) ;; *) return 1;; esac
+ width="$(printf '%s' "$header" | cut -c 33-40)"
+ height="$(printf '%s' "$header" | cut -c 41-48)"
+ case "$width$height" in *[!0-9a-f]*) return 1;; esac
+ [ "$((0x$width))" -ge 256 ] && [ "$((0x$width))" -le 512 ] && [ "$((0x$height))" -ge 256 ] && [ "$((0x$height))" -le 512 ]
+)
+launcher_icon_valid() (
+ launcher_icon_key "$1" || return 1
+ file="$ICON_DIR/$1"
+ [ -f "$file" ] && [ ! -L "$file" ] || return 1
+ bytes="$(wc -c < "$file" | tr -d '[:space:]')"
+ [ "$bytes" -ge 33 ] && [ "$bytes" -le 2097152 ] || return 1
+ launcher_png_header "$file"
+)
+
 # Display-only projection of the last verified catalog. Never use this file
 # for APK authorization, update or installation. No network access on launch.
 launcher_catalog_rows() (
@@ -565,8 +608,14 @@ launcher_catalog_rows() (
   [ "$(field "$CATALOG" "@.apps[$current].web_ui.type")" = static ] || continue
   pkg="$(web_ui_package "$slug" "$current" || :)"
   case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac
-  label="$(field "$CATALOG" "@.apps[$current].name" | tr '\t\r\n' '   ' | cut -c 1-120)"
-  printf '%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}"
+  label="$(launcher_text "@.apps[$current].name" 480)"
+  summary="$(launcher_text "@.apps[$current].summary" 720)"
+  category="$(launcher_category "$(field "$CATALOG" "@.apps[$current].category")" "$slug")"
+  url="$(launcher_text "@.apps[$current].icon_image_url" 200)"
+  icon="${url##*/}"
+  # Match the exact origin and path (no nested path, query or redirect).
+  [ "$url" = "https://www.smartsafehub.com/media/app-icons/$icon" ] && launcher_icon_key "$icon" || icon=-
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}" "$category" "${summary:--}" "$icon"
  done
 )
 
@@ -587,7 +636,8 @@ launcher_list() (
  # permits offline access after reboot. Verify actual APK/file ownership again.
  if [ -f "$LAUNCHER_CACHE" ] && [ ! -L "$LAUNCHER_CACHE" ]; then cat "$LAUNCHER_CACHE"
  elif [ -s "$CATALOG" ]; then launcher_catalog_rows
- fi | while IFS="$(printf '\t')" read -r slug pkg label; do
+ fi | while IFS="$(printf '\t')" read -r slug pkg label category summary icon; do
+  [ -z "${2:-}" ] || [ "$slug" = "$2" ] || continue
   static_app_id "$slug" || continue
   case "$slug:$pkg" in arcdrop:smartsafehub-app-arcdrop|retro-arcade:smartsafehub-app-retro-arcade) ;;
    arcdrop:*|retro-arcade:*) continue;;
@@ -598,8 +648,75 @@ launcher_list() (
    cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
    [ -x "$cgi" ] && [ ! -L "$cgi" ] || continue
   fi
-  printf '%s\t%s\n' "$slug" "${label:-$slug}"
+  if [ "${1:-}" = details ]; then
+   category="$(launcher_category "$category" "$slug")"
+   launcher_icon_key "${icon:--}" || icon=-
+   printf '%s\t%s\t%s\t%s\t%s\n' "$slug" "${label:-$slug}" "$category" "${summary:--}" "$icon"
+  else
+   printf '%s\t%s\n' "$slug" "${label:-$slug}"
+  fi
  done
+)
+
+# Never download on a public CGI request. The catalog/installation workers
+# prefetch only installed, approved icons. Persistent cache is capped at 4 MiB;
+# one icon at 2 MiB, at most four attempts per run, reserve 16 MiB free space.
+launcher_icons() (
+ [ -f "$LAUNCHER_CACHE" ] && [ ! -L "$LAUNCHER_CACHE" ] || return 0
+ umask 077
+ mkdir -p "$ICON_DIR" "$RUNTIME" || return 1
+ [ ! -L "$ICON_DIR" ] || return 1
+ # One writer. flock is not assumed to be available on OpenWrt; mkdir lock
+ # is under /tmp and recovered after a reboot. No wait on another worker.
+ lock="$RUNTIME/apps-launcher-icons.lock"
+ mkdir "$lock" 2>/dev/null || return 0
+ tmp=''
+ trap 'if [ -n "$tmp" ]; then rm -f "$tmp"; fi; rmdir "$lock"' EXIT
+ trap 'exit 1' HUP INT TERM
+ # Discard partial files left by a power loss before starting a new transfer.
+ for file in "$ICON_DIR"/.download.*; do [ ! -e "$file" ] || rm -f "$file"; done
+ rows="$(launcher_list details)" || return 1
+ keys="$(printf '%s\n' "$rows" | awk -F '\t' 'NF == 5 && $5 != "-" {print $5}')"
+ total=0
+ for file in "$ICON_DIR"/*.png; do
+  [ -e "$file" ] || continue
+  key="${file##*/}"
+  launcher_icon_key "$key" || continue
+  if ! printf '%s\n' "$keys" | grep -Fx "$key" >/dev/null || ! launcher_icon_valid "$key"; then
+   rm -f "$file"; continue
+  fi
+  size="$(wc -c < "$file" | tr -d '[:space:]')"
+  if [ $((total + size)) -gt 4194304 ]; then rm -f "$file"; else total=$((total + size)); fi
+ done
+ attempts=0
+ for key in $keys; do
+  launcher_icon_key "$key" || continue
+  launcher_icon_valid "$key" && continue
+  [ "$attempts" -lt "${1:-4}" ] && [ "$total" -lt 4194304 ] || break
+  free="$(df -Pk "$ICON_DIR" | awk 'NR == 2 { print $4 }')"
+  case "$free" in ''|*[!0-9]*) break;; esac
+  [ "$free" -ge 18432 ] || break
+  attempts=$((attempts + 1))
+  limit=$((4194304 - total)); [ "$limit" -le 2097152 ] || limit=2097152
+  tmp="$(mktemp "$ICON_DIR/.download.XXXXXXXX")" || return 1
+  # Fixed HTTPS origin, no credentials, proxy, redirects or oversized body.
+  if status="$("${SMARTSAFEHUB_HTTP_CURL_BIN:-curl}" --disable --fail --silent --show-error --location --max-redirs 0 --proto '=https' --proto-redir '=https' --noproxy '*' --connect-timeout 3 --max-time 3 --max-filesize "$limit" --output "$tmp" --write-out '%{http_code}' -- "https://www.smartsafehub.com/media/app-icons/$key" 2>/dev/null)" && [ "$status" = 200 ]; then
+   size="$(wc -c < "$tmp" | tr -d '[:space:]')"
+   if [ "$size" -ge 33 ] && [ "$size" -le "$limit" ] && launcher_png_header "$tmp"; then
+    mv -f "$tmp" "$ICON_DIR/$key" || return 1
+    total=$((total + size))
+   fi
+  fi
+  rm -f "$tmp"; tmp=''
+ done
+)
+
+launcher_icon_path() (
+ static_app_id "$1" || return 1
+ row="$(launcher_list details "$1")" || return 1
+ key="$(printf '%s\n' "$row" | awk -F '\t' 'NF == 5 {print $5}')"
+ launcher_icon_valid "$key" || return 1
+ printf '%s\n' "$ICON_DIR/$key"
 )
 
 status() {
@@ -1114,6 +1231,8 @@ worker() {
   # A newly approved app may provide a LuCI menu without an installer
   # release. Refresh the menu index for every successful APK transaction.
   rm -f "$LUCI_INDEX_CACHE"
+  # Keep the operation busy until the optional, at-most-3s icon sync finishes.
+  launcher_icons 1 >/dev/null 2>&1 || :
   write_state success "$action" "$app" NONE "$operation_id" "$source"
   # Count successful user installs and updates separately. Restores,
   # removals and failed/no-op operations never become receipts. Telemetry
@@ -1168,6 +1287,9 @@ start() {
 case "${1:-}" in
  launcher-cache) [ "$#" -eq 1 ] || exit 2; launcher_cache;;
  launcher-list) [ "$#" -eq 1 ] || exit 2; launcher_list;;
+ launcher-details) [ "$#" -eq 1 ] || exit 2; launcher_list details;;
+ launcher-icons) [ "$#" -eq 1 ] || exit 2; launcher_icons;;
+ launcher-icon-path) [ "$#" -eq 2 ] || exit 2; launcher_icon_path "$2";;
  status) mkdir -p "$RUNTIME"; status;;
  sizes) mkdir -p "$RUNTIME"; sizes;;
  start) [ "$#" -ge 3 ] && [ "$#" -le 4 ] || exit 2; start "$2" "$3" "${4:-user}";;

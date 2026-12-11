@@ -29,6 +29,50 @@ mkdir -p "$TMP/bin" "$TMP/runtime" "$TMP/lists" "$TMP/www/future-game" "$TMP/www
 export PATH="$TMP/bin:$PATH"
 export SMARTSAFEHUB_APPS_RUNTIME_DIR="$TMP/runtime" SMARTSAFEHUB_APPS_LAUNCHER_CACHE="$TMP/launcher.tsv" SMARTSAFEHUB_APPS_WEB_ROOT="$TMP/www" SMARTSAFEHUB_APPS_PACKAGE_LIST_DIR="$TMP/lists"
 export SMARTSAFEHUB_APPS_MANAGER_BIN="$ROOT/root/usr/libexec/smartsafehub-apps-manager"
+export SMARTSAFEHUB_LAUNCHER_ASSETS="$ROOT/root/usr/lib/smartsafehub/launcher"
+export SMARTSAFEHUB_APPS_ICON_DIR="$TMP/icons" TEST_ICON_REQUESTS="$TMP/icon-requests" TEST_ICON_PNG="$TMP/icon.png" TEST_ICON_MODE=healthy
+export SMARTSAFEHUB_HTTP_CURL_BIN="$TMP/bin/icon-curl"
+: > "$TEST_ICON_REQUESTS"
+# Real 256x256 RGB PNG fixture, stdlib only (no Pillow dependency).
+python3 - "$TEST_ICON_PNG" <<'PYPNG'
+import struct,sys,zlib
+from pathlib import Path
+def chunk(kind,data):
+    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+raw=(b'\0'+b'\x63\x78\xb5'*256)*256
+Path(sys.argv[1]).write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',256,256,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
+PYPNG
+# Test host hexdump is not guaranteed (stock OpenWrt provides it).
+cat > "$TMP/bin/hexdump" <<'EOF'
+#!/usr/bin/python3
+import sys
+assert sys.argv[1:4]==['-n','24','-ve']
+with open(sys.argv[-1],'rb') as f: print(f.read(24).hex(),end='')
+EOF
+cat > "$TMP/bin/icon-curl" <<'EOF'
+#!/bin/sh
+[ "$1" = --disable ] || exit 1
+out=''; limit=''; url=''; redirect=0
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+  --output) out="$2"; shift;;
+  --max-filesize) limit="$2"; shift;;
+  --max-redirs) [ "$2" = 0 ] || exit 1; redirect=1; shift;;
+  https://*) url="$1";;
+ esac
+ shift
+done
+[ "$redirect" = 1 ] && [ "$limit" -le 2097152 ] && [ -n "$out" ] || exit 1
+case "$url" in https://www.smartsafehub.com/media/app-icons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png) ;; *) exit 1;; esac
+printf '%s\n' "$url" >> "$TEST_ICON_REQUESTS"
+case "$TEST_ICON_MODE" in
+ healthy) cp "$TEST_ICON_PNG" "$out";;
+ corrupt) printf '<svg><script>alert(1)</script></svg>' > "$out";;
+ oversized) dd if=/dev/zero of="$out" bs=1024 count=2049 2>/dev/null;;
+ *) exit 1;;
+esac
+printf 200
+EOF
 export TEST_DNS_RUNNING=1 TEST_LAN_IP=192.168.44.1 TEST_PEER_DEV=br-lan TEST_ROUTE_VIA='' TEST_STATE="$TMP/dns" TEST_RELOAD="$TMP/reloads" TEST_DNS_ANSWER="$TMP/answer" TEST_DNS_MODE="$TMP/mode" TEST_COMMITS="$TMP/commits"
 cat > "$TMP/bin/jsonfilter" <<'PY'
 #!/usr/bin/python3
@@ -189,8 +233,8 @@ expect_lines 6 "$TEST_RELOAD"
 stage='app catalog fixture'
 cat > "$TMP/runtime/apps-catalog.json" <<'JSON'
 {"schema":1,"apps":[
-{"id":"future-game","name":"<script>alert(1)</script>","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/future-game/","package":"future-game"},"packages":[{"name":"future-game"}]},
-{"id":"arcdrop","name":"ArcDrop","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/arcdrop/","package":"smartsafehub-app-arcdrop"},"packages":[{"name":"smartsafehub-app-arcdrop"}]},
+{"id":"future-game","name":"<script>alert(1)</script>","summary":"<img src=x onerror=alert(1)>","category":"entertainment","icon_image_url":"https://www.smartsafehub.com/media/app-icons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/future-game/","package":"future-game"},"packages":[{"name":"future-game"}]},
+{"id":"arcdrop","name":"ArcDrop","category":"utilities","icon_image_url":"https://evil.example/media/app-icons/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/arcdrop/","package":"smartsafehub-app-arcdrop"},"packages":[{"name":"smartsafehub-app-arcdrop"}]},
 {"id":"uninstalled","name":"Absent","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/uninstalled/","package":"uninstalled"},"packages":[{"name":"uninstalled"}]},
 {"id":"cgi-bin","name":"Admin","runtime":"router","installer":"apk","web_ui":{"type":"static","path":"/cgi-bin/","package":"cgi-bin"},"packages":[{"name":"cgi-bin"}]},
 {"id":"wake-on-lan","name":"Admin UI","runtime":"router","installer":"apk","web_ui":{"type":"luci","path":"/cgi-bin/luci/admin/services/wol","package":"luci-app-wol"},"packages":[{"name":"luci-app-wol"}]},
@@ -218,6 +262,34 @@ chmod +x "$TMP/www/cgi-bin/arcdrop"
 expect_lines 2 "$TMP/out"
 grep -q '^arcdrop' "$TMP/out"
 grep -q '^future-game' "$TMP/out"
+stage='catalog metadata, icon cache and legacy format'
+"$manager" launcher-details > "$TMP/details"
+grep -Fq "$(printf 'future-game\t<script>alert(1)</script>\tentertainment\t<img src=x onerror=alert(1)>\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png')" "$TMP/details"
+grep -Fq "$(printf 'arcdrop\tArcDrop\tutilities\t-\t-')" "$TMP/details"
+cp "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE" "$TMP/new-cache"
+# r14 caches remain usable offline and do not misparse missing fields.
+cut -f1-3 "$TMP/new-cache" > "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+"$manager" launcher-details > "$TMP/details"
+expect_lines 2 "$TMP/details"
+grep -Fq "$(printf 'arcdrop\tArcDrop\tutilities\t-\t-')" "$TMP/details"
+cp "$TMP/new-cache" "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+"$manager" launcher-icons
+expect_lines 1 "$TEST_ICON_REQUESTS"
+icon_path="$("$manager" launcher-icon-path future-game)"
+cmp -s "$icon_path" "$TEST_ICON_PNG"
+"$manager" launcher-icons
+expect_lines 1 "$TEST_ICON_REQUESTS"
+! "$manager" launcher-icon-path arcdrop || exit 1
+! "$manager" launcher-icon-path ../future-game || exit 1
+# Untrusted, oversized or corrupt response is never published; retries bounded.
+rm "$icon_path"
+( export TEST_ICON_MODE=corrupt; "$manager" launcher-icons )
+[ ! -e "$icon_path" ]
+( export TEST_ICON_MODE=oversized; "$manager" launcher-icons )
+[ ! -e "$icon_path" ]
+"$manager" launcher-icons
+expect_lines 4 "$TEST_ICON_REQUESTS"
+cmp -s "$icon_path" "$TEST_ICON_PNG"
 stage='offline app list'
 rm "$TMP/runtime/apps-catalog.json"
 "$manager" launcher-list > "$TMP/out"
@@ -244,7 +316,7 @@ expect_cgi() {
 expect_cgi_page() {
  expect_cgi "$@" || return 1
  # A matching link alone does not prove the response finished successfully.
- if ! grep -Fq '</footer></main></body></html>' "$TMP/page"; then
+ if ! grep -Fq '</dialog></body></html>' "$TMP/page"; then
   printf 'FAIL: incomplete CGI HTML [%s]\n' "$stage" >&2
   cat "$TMP/page" >&2
   return 1
@@ -256,8 +328,38 @@ export REQUEST_METHOD=GET HTTP_HOST=apps.smartsafehub.com SERVER_ADDR="$TEST_LAN
 expect_cgi_page 'href="http://192.168.44.1/future-game/"'
 grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"
 ! grep -Fq '<script>' "$TMP/page" || exit 1
+grep -Fq '&lt;img src=x onerror=alert(1)&gt;' "$TMP/page"
+! grep -Fq '<img src=x onerror=alert(1)>' "$TMP/page" || exit 1
+grep -Fq 'src="/cgi-bin/smartsafehub-app-launcher/icon/future-game"' "$TMP/page"
+grep -Fq 'src="/cgi-bin/smartsafehub-app-launcher/launcher.mjs"' "$TMP/page"
+grep -Fq "script-src 'self'; style-src 'self'; img-src 'self'" "$TMP/page"
+! grep -Fq 'https://evil.example' "$TMP/page" || exit 1
 ! grep -Fq '/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
+stage='local assets and icon ACL'
+expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css
+expect_cgi 'Content-Type: text/javascript' PATH_INFO=/launcher.mjs
+expect_cgi 'Content-Type: image/svg+xml' PATH_INFO=/qr.svg
+expect_cgi 'Content-Type: image/png' PATH_INFO=/icon/future-game
+python3 - "$TMP/page" "$TEST_ICON_PNG" <<'PYPNG'
+from pathlib import Path
+import sys
+assert Path(sys.argv[1]).read_bytes().split(b'\r\n\r\n',1)[1]==Path(sys.argv[2]).read_bytes()
+PYPNG
+expect_cgi '404 Not Found' PATH_INFO=/icon/arcdrop
+expect_cgi '404 Not Found' PATH_INFO=/icon/uninstalled
+expect_cgi '404 Not Found' PATH_INFO=/icon/../future-game
+expect_cgi '403 Forbidden' PATH_INFO=/style.css TEST_PEER_DEV=eth0
+expect_cgi '403 Forbidden' PATH_INFO=/icon/future-game HTTP_HOST=evil.example
+expect_cgi '405 Method Not Allowed' PATH_INFO=/launcher.mjs REQUEST_METHOD=POST
+expect_cgi '404 Not Found' PATH_INFO=/qr.svg QUERY_STRING=foo
+expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css REQUEST_METHOD=HEAD
+python3 - "$TMP/page" <<'PYHEAD'
+from pathlib import Path
+import sys
+assert Path(sys.argv[1]).read_bytes().endswith(b'\r\n\r\n')
+PYHEAD
+expect_lines 4 "$TEST_ICON_REQUESTS"
 stage='launcher changed LAN IP'
 expect_cgi_page 'http://10.20.30.1/future-game/' TEST_LAN_IP=10.20.30.1 SERVER_ADDR=10.20.30.1 REMOTE_ADDR=10.20.30.20
 stage='launcher IPv6 destination'
@@ -279,8 +381,22 @@ stage='launcher removal and empty list'
 rm "$TMP/lists/future-game.list"
 "$manager" launcher-list > "$TMP/out"
 ! grep -q '^future-game' "$TMP/out" || exit 1
+expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
+"$manager" launcher-icons
+[ ! -e "$icon_path" ]
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
 expect_cgi_page '열 수 있는 앱이 없습니다'
+stage='exact resource allowlist'
+python3 - "$ROOT/root/etc/uhttpd/smartsafehub-root.json" <<'PYROUTE'
+import json,re,sys
+with open(sys.argv[1]) as f: handler=json.load(f)
+pattern=handler['request'][0][2][3][1][1][2]
+base='/cgi-bin/smartsafehub-app-launcher'
+for suffix in ['', '/style.css','/launcher.mjs','/qr.svg','/icon/future-game']:
+    assert re.fullmatch(pattern,base+suffix), suffix
+for suffix in ['/styleXcss','/style.css?foo','/icon/../luci','/icon/'+('a'*81),'/icon/a%2fb','/unknown','/style.css/']:
+    assert not re.fullmatch(pattern,base+suffix), suffix
+PYROUTE
 stage='uhttpd routing integration'
 # Use the real uhttpd JSON script engine in CI. Test the actual CGI separately
 # above, with mocked network/APK state; no root or router is required.
@@ -290,7 +406,7 @@ from pathlib import Path
 import http.client, os, socket, subprocess, sys, time
 root, tmp=map(Path,sys.argv[1:]); www=tmp/'http-www'; (www/'cgi-bin').mkdir(parents=True)
 for name, marker in [('smartsafehub-app-launcher','LAUNCHER'),('luci','MANAGEMENT'),('arcdrop','PRIVATE')]:
-    path=www/'cgi-bin'/name; path.write_text('#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n'+marker+'\\n"\n'); path.chmod(0o755)
+    path=www/'cgi-bin'/name; path.write_text('#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n'+marker+':%s\\n" "${PATH_INFO:-}"\n'); path.chmod(0o755)
 (www/'secret.txt').write_text('PRIVATE')
 with socket.socket() as s:
     s.bind(('127.0.0.1',0)); port=s.getsockname()[1]
@@ -306,7 +422,9 @@ try:
         except OSError: time.sleep(.05)
     for host in ['apps.smartsafehub.com','APPS.SmartSafeHub.COM:80','apps.smartsafehub.com.']:
         status,body=request(host,'/'); assert status==200 and b'LAUNCHER' in body,(host,status,body)
-        for path in ['/cgi-bin/luci/','/cgi-bin/arcdrop','/ubus','/secret.txt','/%63gi-bin/luci/','/cgi-bin/smartsafehub-app-launcher/../luci/','/?x=1']:
+        for asset in ['/style.css','/launcher.mjs','/qr.svg','/icon/future-game']:
+            status,body=request(host,'/cgi-bin/smartsafehub-app-launcher'+asset); assert status==200 and ('LAUNCHER:'+asset).encode() in body,(host,asset,status,body)
+        for path in ['/cgi-bin/luci/','/cgi-bin/arcdrop','/ubus','/secret.txt','/%63gi-bin/luci/','/cgi-bin/smartsafehub-app-launcher/../luci/','/cgi-bin/smartsafehub-app-launcher/icon/../luci','/cgi-bin/smartsafehub-app-launcher/style.css?x=1','/cgi-bin/smartsafehub-app-launcher/secret.txt','/?x=1']:
             status,body=request(host,path); assert status==403 and b'PRIVATE' not in body and b'MANAGEMENT' not in body,(host,path,status,body)
     status,body=request('192.168.1.1','/'); assert status==200 and b'MANAGEMENT' in body,(status,body)
     status,body=request('192.168.1.1','/cgi-bin/smartsafehub-app-launcher'); assert status==200 and b'LAUNCHER' in body
