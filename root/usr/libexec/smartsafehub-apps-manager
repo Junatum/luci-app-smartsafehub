@@ -27,6 +27,7 @@ LUCI_INDEX_CACHE="${SMARTSAFEHUB_APPS_LUCI_INDEX_CACHE:-/tmp/luci-indexcache}"
 LOCK="$RUNTIME/apps-operation.lock"
 STATE="$RUNTIME/apps-operation.state"
 CATALOG="$RUNTIME/apps-catalog.json"
+LAUNCHER_CACHE="${SMARTSAFEHUB_APPS_LAUNCHER_CACHE:-/etc/smartsafehub/apps-launcher.tsv}"
 
 field() { "$JSONFILTER" -i "$1" -e "$2" 2>/dev/null | head -n 1; }
 # A wildcard expression returns multiple app IDs. Scalar fields above must
@@ -545,6 +546,61 @@ web_ui_package() {
  done
  return 1
 }
+
+# Display-only projection of the last verified catalog. Never use this file
+# for APK authorization, update or installation. No network access on launch.
+launcher_catalog_rows() (
+ set -f
+ [ -s "$CATALOG" ] || return 1
+ [ "$(field "$CATALOG" '@.schema')" = 1 ] || return 1
+ ids="$(catalog_ids)" || return 1
+ idx=0
+ for slug in $ids; do
+  current="$idx"; idx=$((idx + 1))
+  [ "$idx" -le 100 ] || break
+  static_app_id "$slug" || continue
+  [ "$(field "$CATALOG" "@.apps[$current].id")" = "$slug" ] || continue
+  [ "$(field "$CATALOG" "@.apps[$current].runtime")" = router ] || continue
+  [ "$(field "$CATALOG" "@.apps[$current].installer")" = apk ] || continue
+  [ "$(field "$CATALOG" "@.apps[$current].web_ui.type")" = static ] || continue
+  pkg="$(web_ui_package "$slug" "$current" || :)"
+  case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac
+  label="$(field "$CATALOG" "@.apps[$current].name" | tr '\t\r\n' '   ' | cut -c 1-120)"
+  printf '%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}"
+ done
+)
+
+launcher_cache() (
+ [ -s "$CATALOG" ] || return 0
+ umask 077
+ mkdir -p "$(dirname "$LAUNCHER_CACHE")" || return 1
+ tmp="$(mktemp "$LAUNCHER_CACHE.XXXXXXXX")" || return 1
+ trap 'rm -f "$tmp"' EXIT HUP INT TERM
+ launcher_catalog_rows > "$tmp" || return 1
+ # Avoid flash writes when repeated catalog refreshes are unchanged.
+ if [ -f "$LAUNCHER_CACHE" ] && cmp -s "$tmp" "$LAUNCHER_CACHE"; then return 0; fi
+ mv -f "$tmp" "$LAUNCHER_CACHE"
+)
+
+launcher_list() (
+ # Use the latest persisted display projection (no JSON scans on page load); it
+ # permits offline access after reboot. Verify actual APK/file ownership again.
+ if [ -f "$LAUNCHER_CACHE" ] && [ ! -L "$LAUNCHER_CACHE" ]; then cat "$LAUNCHER_CACHE"
+ elif [ -s "$CATALOG" ]; then launcher_catalog_rows
+ fi | while IFS="$(printf '\t')" read -r slug pkg label; do
+  static_app_id "$slug" || continue
+  case "$slug:$pkg" in arcdrop:smartsafehub-app-arcdrop|retro-arcade:smartsafehub-app-retro-arcade) ;;
+   arcdrop:*|retro-arcade:*) continue;;
+   *) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+  esac
+  installed "$pkg" && static_app_ready "$slug" "$pkg" || continue
+  if [ "$slug" = arcdrop ]; then
+   cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
+   [ -x "$cgi" ] && [ ! -L "$cgi" ] || continue
+  fi
+  printf '%s\t%s\n' "$slug" "${label:-$slug}"
+ done
+)
 
 status() {
  tmp="$(mktemp "$RUNTIME/apps-status.XXXXXXXX")" || return 1
@@ -1110,6 +1166,8 @@ start() {
 }
 
 case "${1:-}" in
+ launcher-cache) [ "$#" -eq 1 ] || exit 2; launcher_cache;;
+ launcher-list) [ "$#" -eq 1 ] || exit 2; launcher_list;;
  status) mkdir -p "$RUNTIME"; status;;
  sizes) mkdir -p "$RUNTIME"; sizes;;
  start) [ "$#" -ge 3 ] && [ "$#" -le 4 ] || exit 2; start "$2" "$3" "${4:-user}";;

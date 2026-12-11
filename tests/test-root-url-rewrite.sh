@@ -18,11 +18,12 @@ fail() {
 [ -x "$UCI_DEFAULT" ] || fail 'root entry uci-default must be executable'
 
 jq -e '
-  .request == [
-    ["if", ["eq", "REQUEST_URI", "/"], ["rewrite", "/cgi-bin/luci/"]]
-  ]
-' "$HANDLER" >/dev/null || \
-	fail 'uHTTPd handler must rewrite only the exact root request to /cgi-bin/luci/'
+  .request[0][0] == "if" and
+  .request[0][1][0:2] == ["regex", "HTTP_HOST"] and
+  .request[0][2][2] == ["rewrite", "/cgi-bin/smartsafehub-app-launcher"] and
+  .request[0][2][3][2] == ["redirect", "/", 403, "Forbidden"] and
+  .request[0][3] == ["if", ["eq", "REQUEST_URI", "/"], ["rewrite", "/cgi-bin/luci/"]]
+' "$HANDLER" >/dev/null || fail 'launcher routing must preserve exact-root management and deny other app-host URLs'
 
 if grep -R -F 'uhttpd.main.index_page' "$HELPER" "$UCI_DEFAULT" "$MAKEFILE" >/dev/null 2>&1; then
 	fail 'SmartSafeHub root entry must not modify the global uHTTPd index_page setting'
@@ -201,6 +202,12 @@ sh "$HELPER" --remove --reconcile
 [ "$(cat "$STATE_FILE")" = "$expected" ] || fail 'repeated remove must be idempotent'
 [ "$(cat "$COMMIT_FILE")" = '2' ] || fail 'idempotent remove must not commit again'
 [ "$(cat "$RESTART_FILE")" = '3' ] || fail 'synchronized repeated remove must not restart uhttpd again'
+
+# Package upgrade must load the changed JSON handler even when -H already exists.
+sh "$HELPER" --install --reconcile
+[ "$(cat "$RESTART_FILE")" = '4' ] || fail 'reinstall must restart'
+sh "$HELPER" --install --reconcile --refresh
+[ "$(cat "$RESTART_FILE")" = '5' ] || fail 'refresh must restart with existing -H'
 
 if grep -Fq 'index_page' "$LOG_FILE"; then
 	fail 'root entry helper must never read or write index_page'

@@ -1,0 +1,68 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Read-only, LAN-only launcher. No request parameters, credentials or RPC.
+set -eu
+set -f
+MANAGER="${SMARTSAFEHUB_APPS_MANAGER_BIN:-/usr/libexec/smartsafehub-apps-manager}"
+reject() {
+ printf 'Status: %s\r\nContent-Type: text/plain; charset=UTF-8\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
+ exit 0
+}
+case "${REQUEST_METHOD:-}" in GET|HEAD) ;; *) reject '405 Method Not Allowed' 'Method not allowed';; esac
+# A CGI environment variable is not a client-supplied HTTP header. Check the
+# kernel route to the actual peer, not X-Forwarded-For or a claimed Host.
+[ -z "${PATH_INFO:-}" ] && [ -z "${QUERY_STRING:-}" ] || reject '404 Not Found' 'Not found'
+case "${REMOTE_ADDR:-}" in ''|*[!0-9a-fA-F:.]*) reject '403 Forbidden' 'LAN only';; esac
+lan="$(ubus -t 2 call network.interface.lan status 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+[ "$(printf '%s' "$lan" | jsonfilter -e '@.up' 2>/dev/null)" = true ] || reject '503 Service Unavailable' 'LAN unavailable'
+lan_device="$(printf '%s' "$lan" | jsonfilter -e '@.l3_device' 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+lan_ip="$(printf '%s' "$lan" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+case "$lan_ip" in ''|*[!0-9.]*) reject '503 Service Unavailable' 'LAN unavailable';; esac
+case "$lan_device" in ''|*[!A-Za-z0-9_.:-]*) reject '503 Service Unavailable' 'LAN unavailable';; esac
+host="$(printf '%s' "${HTTP_HOST:-}" | tr 'A-Z' 'a-z')"
+case "$host" in apps.smartsafehub.com|apps.smartsafehub.com:80|apps.smartsafehub.com:443|apps.smartsafehub.com.|apps.smartsafehub.com.:80|apps.smartsafehub.com.:443|"$lan_ip"|"$lan_ip:80"|"$lan_ip:443") ;; *) reject '403 Forbidden' 'Invalid host';; esac
+# Match the actual destination against the LAN addresses (including IPv6).
+[ -n "${SERVER_ADDR:-}" ] && {
+ for expr in '@["ipv4-address"][*].address' '@["ipv6-address"][*].address' '@["ipv6-prefix-assignment"][*]["local-address"].address'; do
+  printf '%s' "$lan" | jsonfilter -e "$expr" 2>/dev/null || :
+ done
+} | grep -Fxq "$SERVER_ADDR" || reject '403 Forbidden' 'LAN only'
+case "$REMOTE_ADDR" in *:*) family=-6;; *) family=-4;; esac
+route="$(ip "$family" route get "$REMOTE_ADDR" 2>/dev/null)" || reject '403 Forbidden' 'LAN only'
+printf '%s\n' "$route" | awk -v peer="$REMOTE_ADDR" -v dev="$lan_device" '
+ NR == 1 {
+  if ($1 != peer) exit 1
+  for (i=2; i<=NF; i++) {
+   if ($i == "via") exit 1
+   if ($i == "dev") { if ($(i+1) != dev) exit 1; d++ }
+  }
+  if (d != 1) exit 1
+  ok=1
+ }
+ END { if (!ok) exit 1 }
+' || reject '403 Forbidden' 'LAN only'
+# Preserve the application's old origin (including its browser storage).
+# Do not trust HTTP_HOST; the domain is a launcher-only origin in Phase 0.
+scheme=http
+[ "${HTTPS:-}" != on ] || scheme=https
+escape_html() { sed -e 's/\&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&\#39;/g"; }
+printf 'Content-Type: text/html; charset=UTF-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src '\''none'\''; style-src '\''unsafe-inline'\''; base-uri '\''none'\''; form-action '\''none'\''; frame-ancestors '\''none'\''\r\n\r\n'
+[ "$REQUEST_METHOD" != HEAD ] || exit 0
+cat <<'HTML'
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>SmartSafeHub Apps</title><style>
+:root{font-family:system-ui,sans-serif;color:#172b35;background:#f4f7f8;color-scheme:light dark}*{box-sizing:border-box}body{margin:0}main{max-width:860px;margin:auto;padding:clamp(20px,5vw,48px)}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #cbd5db;padding-bottom:24px}.brand{display:grid;place-items:center;background:#087e80;color:white;width:48px;height:48px;border-radius:14px;font-weight:800;font-size:24px;flex:none}h1{font-size:clamp(21px,4vw,30px);margin:0}p{line-height:1.55;margin:8px 0;color:#526673}h2{font-size:18px;margin:28px 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:14px}.app{display:flex;min-width:0;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:22px 10px;background:white;border:1px solid #dce4e9;border-radius:16px;text-decoration:none;color:inherit;font-weight:700;overflow-wrap:anywhere}.app:hover,.app:focus-visible{border-color:#087e80;outline:2px solid #087e80;outline-offset:2px}.tile{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:#e0f3f1;color:#086b6c;font-size:25px;font-weight:800}.empty{padding:25px;border:1px dashed #9aadb6;border-radius:16px;grid-column:1/-1}footer{border-top:1px solid #cbd5db;margin-top:32px;padding-top:18px;font-size:13px}@media(prefers-color-scheme:dark){:root{background:#101a22;color:#e8f0f4}p{color:#aabec8}.app{background:#1b2933;border-color:#344752}.tile{background:#174244;color:#a5f3e9}header,footer{border-color:#344752}}@media(max-width:360px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body><main><header><span class="brand" aria-hidden="true">▦</span><div><h1>SmartSafeHub Apps</h1><p>우리 집에서 사용하는 앱</p></div></header><h2>내 앱</h2><div class="grid">
+HTML
+rows="$("$MANAGER" launcher-list 2>/dev/null || :)"
+if [ -z "$rows" ]; then
+ printf '<div class="empty"><strong>열 수 있는 앱이 없습니다.</strong><p>공유기 관리 화면의 Apps에서 앱을 설치하거나 앱 목록을 새로고침해 주세요.</p></div>\n'
+else
+ printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r slug label; do
+  case "$slug" in ''|*[!a-z0-9-]*|-*|*-|cgi-bin|luci-static|luci|ubus|smartsafehub) continue;; esac
+  [ "${#slug}" -le 80 ] || continue
+  title="$(printf '%s' "${label:-$slug}" | escape_html)"
+  initial="$(printf '%s' "$slug" | cut -c 1 | tr 'a-z' 'A-Z')"
+  printf '<a class="app" href="%s://%s/%s/" rel="noreferrer"><span class="tile" aria-hidden="true">%s</span><span>%s</span></a>\n' "$scheme" "$lan_ip" "$slug" "$initial" "$title"
+ done
+fi
+printf '</div><footer><p>SmartSafeHub Wi-Fi에 연결한 상태에서 이용하세요. 자주 이용한다면 이 페이지를 즐겨찾기에 추가하세요.</p><p>apps.smartsafehub.com · SmartSafeHub</p></footer></main></body></html>\n'

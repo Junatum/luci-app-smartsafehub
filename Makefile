@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-smartsafehub
 PKG_VERSION:=0.2.37
-PKG_RELEASE:=12
+PKG_RELEASE:=13
 
 PKG_MAINTAINER:=Beomjun Kang <kals323@gmail.com>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -96,7 +96,13 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		fi
 	fi
 	if [ -f /usr/libexec/smartsafehub-root-entry ]; then
-		/bin/sh /usr/libexec/smartsafehub-root-entry --install --reconcile
+		/bin/sh /usr/libexec/smartsafehub-root-entry --install --reconcile --refresh
+	fi
+	if [ -x /usr/libexec/smartsafehub-apps-dns ]; then
+		/usr/libexec/smartsafehub-apps-dns --install --reload || true
+	fi
+	if [ -x /usr/libexec/smartsafehub-apps-manager ]; then
+		/usr/libexec/smartsafehub-apps-manager launcher-cache >/dev/null 2>&1 || true
 	fi
 	rm -f /tmp/luci-indexcache
 	if [ -f /usr/libexec/smartsafehub-rpcd-reconcile ]; then
@@ -108,8 +114,13 @@ endef
 
 define Package/luci-app-smartsafehub/prerm
 #!/bin/sh
-if [ -z "$${IPKG_INSTROOT}" ] && [ -f /usr/libexec/smartsafehub-root-entry ]; then
-	/bin/sh /usr/libexec/smartsafehub-root-entry --remove --reconcile
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	if [ -f /usr/libexec/smartsafehub-root-entry ]; then
+		/bin/sh /usr/libexec/smartsafehub-root-entry --remove --reconcile
+	fi
+	if [ -x /usr/libexec/smartsafehub-apps-dns ]; then
+		/usr/libexec/smartsafehub-apps-dns --remove --reload || true
+	fi
 fi
 exit 0
 endef

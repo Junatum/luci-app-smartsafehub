@@ -48,4 +48,7 @@ bytes="$(wc -c < "$tmp" | tr -d ' ')"
 # Atomically replace the previous (display-only) snapshot. If the network is
 # unavailable, rpcd rejects this invocation; no stale approval is returned.
 mv -f "$tmp" "$RUNTIME_DIR/apps-catalog.json"
+# Best-effort offline launcher projection; never affects catalog success.
+manager="${SMARTSAFEHUB_APPS_MANAGER_BIN:-/usr/libexec/smartsafehub-apps-manager}"
+[ ! -x "$manager" ] || "$manager" launcher-cache >/dev/null 2>&1 || true
 exit 0

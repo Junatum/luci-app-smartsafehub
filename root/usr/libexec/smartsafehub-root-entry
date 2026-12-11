@@ -7,9 +7,10 @@ UHTTPD_INIT="${SMARTSAFEHUB_UHTTPD_INIT:-/etc/init.d/uhttpd}"
 PROC_ROOT="${SMARTSAFEHUB_PROC_ROOT:-/proc}"
 ACTION='install'
 RECONCILE_RUNTIME=0
+REFRESH_RUNTIME=0
 
 usage() {
-	echo "usage: $0 [--install|--remove] [--reconcile]" >&2
+	echo "usage: $0 [--install|--remove] [--reconcile] [--refresh]" >&2
 	exit 2
 }
 
@@ -18,6 +19,7 @@ for arg in "$@"; do
 		--install) ACTION='install' ;;
 		--remove) ACTION='remove' ;;
 		--reconcile) RECONCILE_RUNTIME=1 ;;
+		--refresh) REFRESH_RUNTIME=1 ;;
 		*) usage ;;
 	esac
 done
@@ -48,7 +50,7 @@ restart_uhttpd_if_mismatched() {
 		runtime_has=1
 	fi
 
-	[ "$runtime_has" -ne "$should_have_handler" ] || return 0
+	[ "$runtime_has" -ne "$should_have_handler" ] || [ "$REFRESH_RUNTIME" -eq 1 ] || return 0
 
 	"$UHTTPD_INIT" restart >/dev/null 2>&1
 

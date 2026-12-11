@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# OpenWrt dnsmasq resolves interface_name to the current LAN interface addresses.
+# No fixed IP, DNS interception, rebind exception or global DNS changes.
+set -eu
+name='apps.smartsafehub.com'
+key='dhcp.lan.interface_name'
+init="${SMARTSAFEHUB_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
+action="${1:-}"
+case "$action" in --install|--remove) ;; *) exit 2;; esac
+[ "${2:-}" = '' ] || [ "$2" = --reload ] || exit 2
+[ "$(uci -q get dhcp.lan || :)" = dhcp ] || exit 0
+[ "$(uci -q get dhcp.lan.interface || :)" = lan ] || exit 0
+found=0
+for item in $(uci -q get "$key" || :); do
+ [ "$item" != "$name" ] || found=1
+done
+case "$action:$found" in
+ --install:0) uci -q add_list "$key=$name";;
+ --remove:1) uci -q del_list "$key=$name";;
+ *) exit 0;;
+esac
+uci -q commit dhcp
+if [ "${2:-}" = --reload ] && [ -x "$init" ]; then
+ "$init" reload >/dev/null 2>&1
+fi
