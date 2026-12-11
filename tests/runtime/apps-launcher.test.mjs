@@ -91,6 +91,8 @@ test('known app names and summaries remain authoritative when the launcher langu
       assert.equal(name.textContent,'ArcDrop from Hub');
       assert.equal(summary.textContent,'Updated Hub summary & details');
       assert.equal(category.textContent,label);
+      assert.equal(get('language-flag').textContent, {ko:'🇰🇷', en:'🇺🇸', ja:'🇯🇵'}[language]);
+      assert.equal(get('share').attributes['aria-label'], {ko:'공유', en:'Share', ja:'共有'}[language]);
       get('search').value='Updated Hub summary';get('search').listeners.input();assert.equal(card.hidden,false);
       get('search').value='no match';get('search').listeners.input();assert.equal(card.hidden,true);
       get('search').value='';

@@ -91,7 +91,21 @@ def main():
                     page.evaluate('document.documentElement.dataset.theme = ' + repr(theme))
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, lang, theme)
                     assert page.locator('.app-card:visible').count() == 7
+                    assert page.locator('#language-flag').text_content() == {
+                        'ko': '🇰🇷', 'en': '🇺🇸', 'ja': '🇯🇵'}[lang]
+                    assert page.locator('#share').get_attribute('aria-label') == {
+                        'ko': '공유', 'en': 'Share', 'ja': '共有'}[lang]
                     if width <= 480:
+                        brand = page.locator('.brand').bounding_box()
+                        actions = page.locator('.header-actions').bounding_box()
+                        assert brand['x'] + brand['width'] <= actions['x'] + 1, (width, lang, theme)
+                        assert abs(brand['y'] + brand['height'] / 2 - actions['y'] - actions['height'] / 2) < 2
+                        assert page.locator('.brand-text').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+                        assert page.locator('#language-flag').is_visible()
+                        assert not page.locator('.share-label').is_visible()
+                        assert page.locator('#language').evaluate("el => getComputedStyle(el).fontSize") == '16px'
+                        for selector in ('#language', '#theme', '#share'):
+                            assert page.locator(selector).bounding_box()['width'] >= 44
                         assert page.locator('.hero').bounding_box()['height'] <= 125
                         assert page.locator('.app-card').first.bounding_box()['y'] < 540, (width, lang, theme)
                         for selector in ('#language', '#theme', '#share', '#sort', '.favorite',
@@ -105,6 +119,8 @@ def main():
                             'els => els.every(el => el.scrollWidth <= el.clientWidth + 1)')
                     else:
                         assert page.locator('.hero p').is_visible()
+                        assert not page.locator('#language-flag').is_visible()
+                        assert page.locator('.share-label').is_visible()
                     if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
                         page.evaluate('window.scrollTo(0,0)')
                         page.screenshot(path=str(args.screenshot))

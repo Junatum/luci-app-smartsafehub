@@ -80,15 +80,23 @@ export function UserIcon(props: IconProps) {
   );
 }
 
-/** App modules icon; distinct from firmware update and system settings. */
-export function AppsIcon(props: IconProps) {
+/** SmartSafeHub Apps brand icon used by the launcher header and Apps entry. */
+export function AppsIcon({ title, ...props }: IconProps) {
   return (
-    <IconBase {...props}>
-      <rect x="3" y="3" width="7" height="7" rx="1.5" />
-      <rect x="14" y="3" width="7" height="7" rx="1.5" />
-      <rect x="3" y="14" width="7" height="7" rx="1.5" />
-      <path d="M17.5 14v7M14 17.5h7" />
-    </IconBase>
+    <svg
+      aria-hidden={title ? undefined : true}
+      fill="none"
+      role={title ? 'img' : undefined}
+      viewBox="0 0 24 24"
+      {...props}
+    >
+      {title ? <title>{title}</title> : null}
+      <rect x="2" y="2" width="20" height="20" rx="6" fill="#6f5de7" />
+      <rect x="6" y="6" width="4" height="4" rx="1.1" fill="#ffffff" />
+      <rect x="14" y="6" width="4" height="4" rx="1.1" fill="#ffffff" opacity="0.72" />
+      <rect x="6" y="14" width="4" height="4" rx="1.1" fill="#ffffff" opacity="0.72" />
+      <rect x="14" y="14" width="4" height="4" rx="1.1" fill="#ffffff" />
+    </svg>
   );
 }
 

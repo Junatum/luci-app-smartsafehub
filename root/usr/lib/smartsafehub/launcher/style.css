@@ -26,20 +26,25 @@ dialog{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);border:1p
 .sort-chevron{position:absolute;right:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
 @media(forced-colors:active){.sort-chevron{color:ButtonText}}
 
+.language-flag{display:none}
+
 /* The phone launcher prioritizes opening apps over promotional content. */
 @media(max-width:480px){
   .shell{padding-inline:12px;padding-bottom:16px}
-  .header{gap:8px;padding:12px 0;align-items:center}
-  .brand{font-size:19px;gap:8px;min-width:0}
+  .header{gap:8px;padding:12px 0;align-items:center;flex-wrap:nowrap}
+  .brand{font-size:19px;gap:8px;min-width:0;flex:1 1 auto}
+  .brand-text{line-height:1.1}
+  .brand-text b{display:block;font-size:.9em}
   .brand-mark{width:32px;height:32px;border-radius:10px;flex:none}
   .brand-mark svg{width:19px;height:19px}
-  .header-actions{width:100%;justify-content:flex-end;gap:6px;flex-wrap:nowrap}
-  .language-control{position:relative;display:inline-flex;min-width:0;margin-right:auto}
-  .header .language-control select{appearance:none;-webkit-appearance:none;min-height:44px;height:44px;padding:0 28px 0 12px;font-size:16px;min-width:0;max-width:100%}
-  .language-control::after{content:"";position:absolute;right:12px;top:18px;width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none}
-  .header .icon-button,.header .share-button{min-height:44px;height:44px}
-  .header .icon-button{width:44px;font-size:20px;flex:none}
-  .header .share-button{white-space:nowrap;font-size:13px;flex:none}
+  .header-actions{width:auto;justify-content:flex-end;gap:6px;flex-wrap:nowrap;flex:none}
+  .language-control{position:relative;display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+  .language-flag{display:block;font-size:23px;line-height:1;pointer-events:none}
+  .header .language-control select{position:absolute;inset:-1px;opacity:0;width:44px;height:44px;min-width:0;min-height:44px;padding:0;font-size:16px}
+  .language-control:focus-within{outline:3px solid var(--focus);outline-offset:3px}
+  .header .icon-button,.header .share-button{width:44px;min-height:44px;height:44px;padding:0;flex:none;justify-content:center}
+  .header .icon-button{font-size:20px}
+  .header .share-button .share-label{display:none}
   .hero{display:block;min-height:0;padding:14px 16px;border-radius:16px;box-shadow:none}
   .hero .eyebrow,.hero p,.hero-art{display:none}
   .hero h1{font-size:clamp(21px,5.6vw,26px);line-height:1.25;margin:0;overflow-wrap:anywhere}
@@ -87,7 +92,14 @@ dialog{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);border:1p
   .dialog-heading .icon-button,.primary{min-height:44px}
 }
 @media(max-width:350px){
+  .header{gap:4px}
+  .brand{font-size:15px;gap:5px}
+  .header-actions{gap:4px}
   .app{grid-template-columns:56px minmax(0,1fr);gap:8px;padding:10px}
   .art{width:56px;height:56px}
   .app-icon,.official-icon{width:50px;height:50px;border-radius:11px}
+}
+
+@media(max-width:310px){
+  .header{flex-wrap:wrap}
 }
