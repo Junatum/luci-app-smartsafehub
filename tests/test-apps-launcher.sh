@@ -211,44 +211,76 @@ grep -q '^future-game' "$TMP/out"
 stage='ArcDrop readiness'
 printf '#!/bin/sh\n' > "$TMP/www/cgi-bin/arcdrop"
 chmod +x "$TMP/www/cgi-bin/arcdrop"
-"$manager" launcher-list | grep -q '^arcdrop'
+# Drain the producer completely before grep -q. An early match on a live
+# pipe can cause EPIPE (reported as printf I/O error if SIGPIPE is ignored,
+# as in the ShellSpec runner) and can hide a producer's exit status.
+"$manager" launcher-list > "$TMP/out"
+expect_lines 2 "$TMP/out"
+grep -q '^arcdrop' "$TMP/out"
+grep -q '^future-game' "$TMP/out"
 stage='offline app list'
 rm "$TMP/runtime/apps-catalog.json"
-"$manager" launcher-list | grep -q '^future-game'
+"$manager" launcher-list > "$TMP/out"
+expect_lines 2 "$TMP/out"
+grep -q '^future-game' "$TMP/out"
+grep -q '^arcdrop' "$TMP/out"
 stage='launcher HTML and origin'
 CGI="$ROOT/root/www/cgi-bin/smartsafehub-app-launcher"
+expect_cgi() {
+ expected_pattern="$1"; shift
+ # Capture the complete response, preserving stderr and the CGI exit status.
+ # grep -q is safe on a regular file, not on a live CGI output pipe.
+ if ! env "$@" "$CGI" > "$TMP/page"; then
+  printf 'FAIL: CGI execution [%s]\n' "$stage" >&2
+  cat "$TMP/page" >&2
+  return 1
+ fi
+ if ! grep -Fq -- "$expected_pattern" "$TMP/page"; then
+  printf 'FAIL: CGI response [%s]: missing %s\n' "$stage" "$expected_pattern" >&2
+  cat "$TMP/page" >&2
+  return 1
+ fi
+}
+expect_cgi_page() {
+ expect_cgi "$@" || return 1
+ # A matching link alone does not prove the response finished successfully.
+ if ! grep -Fq '</footer></main></body></html>' "$TMP/page"; then
+  printf 'FAIL: incomplete CGI HTML [%s]\n' "$stage" >&2
+  cat "$TMP/page" >&2
+  return 1
+ fi
+}
 # Do not inherit CGI request values from the invoking environment.
 export HTTPS='' PATH_INFO='' QUERY_STRING=''
 export REQUEST_METHOD=GET HTTP_HOST=apps.smartsafehub.com SERVER_ADDR="$TEST_LAN_IP" REMOTE_ADDR=192.168.44.20
-"$CGI" > "$TMP/page"
-grep -Fq 'href="http://192.168.44.1/future-game/"' "$TMP/page"
+expect_cgi_page 'href="http://192.168.44.1/future-game/"'
 grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"
 ! grep -Fq '<script>' "$TMP/page" || exit 1
 ! grep -Fq '/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
 stage='launcher changed LAN IP'
-(TEST_LAN_IP=10.20.30.1 SERVER_ADDR=10.20.30.1 REMOTE_ADDR=10.20.30.20 "$CGI") | grep -Fq 'http://10.20.30.1/future-game/'
+expect_cgi_page 'http://10.20.30.1/future-game/' TEST_LAN_IP=10.20.30.1 SERVER_ADDR=10.20.30.1 REMOTE_ADDR=10.20.30.20
 stage='launcher IPv6 destination'
-(SERVER_ADDR=fd00::1 REMOTE_ADDR=fd00::20 "$CGI") | grep -Fq 'http://192.168.44.1/future-game/'
+expect_cgi_page 'http://192.168.44.1/future-game/' SERVER_ADDR=fd00::1 REMOTE_ADDR=fd00::20
 stage='launcher IP fallback'
-(HTTP_HOST=192.168.44.1 "$CGI") | grep -Fq 'future-game/'
+expect_cgi_page 'future-game/' HTTP_HOST=192.168.44.1
 stage='launcher LAN isolation'
-(TEST_PEER_DEV=eth0 "$CGI") | grep -q '403 Forbidden'
-(TEST_ROUTE_VIA='via 192.168.44.254' "$CGI") | grep -q '403 Forbidden'
-(SERVER_ADDR=203.0.113.1 "$CGI") | grep -q '403 Forbidden'
+expect_cgi '403 Forbidden' TEST_PEER_DEV=eth0
+expect_cgi '403 Forbidden' 'TEST_ROUTE_VIA=via 192.168.44.254'
+expect_cgi '403 Forbidden' SERVER_ADDR=203.0.113.1
 stage='launcher host restriction'
-(HTTP_HOST=evil.example "$CGI") | grep -q '403 Forbidden'
+expect_cgi '403 Forbidden' HTTP_HOST=evil.example
 stage='launcher method restriction'
-(REQUEST_METHOD=POST "$CGI") | grep -q '405 Method Not Allowed'
+expect_cgi '405 Method Not Allowed' REQUEST_METHOD=POST
 stage='launcher path and query restriction'
-(PATH_INFO=/extra "$CGI") | grep -q '404 Not Found'
-(QUERY_STRING=foo "$CGI") | grep -q '404 Not Found'
+expect_cgi '404 Not Found' PATH_INFO=/extra
+expect_cgi '404 Not Found' QUERY_STRING=foo
 stage='launcher removal and empty list'
 rm "$TMP/lists/future-game.list"
 "$manager" launcher-list > "$TMP/out"
 ! grep -q '^future-game' "$TMP/out" || exit 1
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
-"$CGI" | grep -q '열 수 있는 앱이 없습니다'
+expect_cgi_page '열 수 있는 앱이 없습니다'
 stage='uhttpd routing integration'
 # Use the real uhttpd JSON script engine in CI. Test the actual CGI separately
 # above, with mocked network/APK state; no root or router is required.
