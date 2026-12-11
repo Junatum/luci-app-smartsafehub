@@ -111,3 +111,20 @@ test('sort keeps the native select with a single inset, non-interactive chevron'
   assert.match(css,/\.sort-chevron\{[^}]*right:14px[^}]*pointer-events:none/);
   assert.doesNotMatch(css,/\.library-tools select\{max-width:48%/);
 });
+
+
+test('launcher brand uses the original router Apps outline, not a custom four-square mark',()=>{
+  const icons=readFileSync(new URL('../../frontend/src/components/Icons.tsx',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/page-start.html',import.meta.url),'utf8');
+  const admin=icons.match(/export function AppsIcon\(props: IconProps\) \{[\s\S]*?<IconBase \{\.\.\.props\}>([\s\S]*?)<\/IconBase>/);
+  const launcher=html.match(/<span class="brand-mark" aria-hidden="true"><svg([^>]*)>([\s\S]*?)<\/svg>/);
+  assert.ok(admin && launcher);
+  const normalize=svg=>svg.replace(/>\s+</g,'><').replace(/\s+\/>/g,'/>').trim();
+  assert.equal(normalize(launcher[2]),normalize(admin[1]));
+  assert.match(launcher[1],/viewBox="0 0 24 24"/);
+  assert.match(launcher[1],/fill="none"/);
+  assert.match(launcher[1],/stroke="currentColor"/);
+  assert.match(launcher[1],/stroke-width="1.8"/);
+  assert.match(launcher[1],/stroke-linecap="round"/);
+  assert.match(launcher[1],/stroke-linejoin="round"/);
+});

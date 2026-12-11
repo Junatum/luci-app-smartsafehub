@@ -95,6 +95,15 @@ def main():
                         'ko': '🇰🇷', 'en': '🇺🇸', 'ja': '🇯🇵'}[lang]
                     assert page.locator('#share').get_attribute('aria-label') == {
                         'ko': '공유', 'en': 'Share', 'ja': '共有'}[lang]
+                    assert page.locator('#language-flag').is_visible()
+                    assert page.locator('#language').evaluate(
+                        "el => getComputedStyle(el).opacity === '0' && getComputedStyle(el).fontSize === '16px'")
+                    for selector in ('.language-control', '#language'):
+                        bounds = page.locator(selector).bounding_box()
+                        assert bounds['width'] >= 44 and bounds['height'] >= 44
+                    assert page.locator('#language').evaluate(
+                        'el => { const r = el.getBoundingClientRect(); '
+                        'return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; }')
                     if width <= 480:
                         brand = page.locator('.brand').bounding_box()
                         actions = page.locator('.header-actions').bounding_box()
@@ -119,8 +128,18 @@ def main():
                             'els => els.every(el => el.scrollWidth <= el.clientWidth + 1)')
                     else:
                         assert page.locator('.hero p').is_visible()
-                        assert not page.locator('#language-flag').is_visible()
                         assert page.locator('.share-label').is_visible()
+                    if (width, lang, theme) == (1440, 'ko', 'dark'):
+                        page.locator('#language').focus()
+                        assert page.locator('.language-control').evaluate(
+                            "el => getComputedStyle(el).outlineStyle === 'solid'")
+                        page.locator('#language').press('ArrowDown')
+                        assert page.locator('#language-flag').text_content() == '🇺🇸'
+                        page.locator('#language').press('ArrowUp')
+                        assert page.locator('#language-flag').text_content() == '🇰🇷'
+                        page.locator('#share').click()
+                        assert page.locator('#share-dialog').is_visible()
+                        page.locator('#close-share').click()
                     if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
                         page.evaluate('window.scrollTo(0,0)')
                         page.screenshot(path=str(args.screenshot))
