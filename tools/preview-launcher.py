@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only preview of the actual SmartSafeHub Apps launcher (r17+).
+"""Local-only preview of the actual SmartSafeHub Apps launcher (r18+).
 Run from the repository root, or pass --repo. No OpenWrt or npm required.
 """
 import argparse
@@ -23,7 +23,18 @@ APPS = [
     ('image-studio', 'Image Studio', 'utilities'),
     ('pdf-studio', 'PDF Studio', 'utilities'),
     ('arcdrop', 'ArcDrop', 'utilities'),
+    ('jarbis', '자비스', 'smart_home'),
+    ('travelmate', 'Travelmate', 'network'),
+    ('wake-on-lan', 'Wake-on-LAN', 'network'),
+    ('network-usage-monitor', '네트워크 사용량 모니터', 'network'),
 ]
+# Mirrors the Hub's fixed, reviewed native launch policy.
+ADMIN = {
+    'jarbis': ('smartsafehub', '#smarthome', 'jarbis'),
+    'travelmate': ('luci', '/cgi-bin/luci/admin/services/travelmate', 'luci-app-travelmate'),
+    'wake-on-lan': ('luci', '/cgi-bin/luci/admin/services/wol', 'luci-app-wol'),
+    'network-usage-monitor': ('luci', '/cgi-bin/luci/admin/services/nlbw/display', 'luci-app-nlbwmon'),
+}
 
 
 def main():
@@ -39,11 +50,11 @@ def main():
     assets = repo / 'root/usr/lib/smartsafehub/launcher'
     for f in (cgi, *(assets / x for x in ('page-start.html', 'page-end.html', 'style.css', 'launcher.mjs', 'qr.svg'))):
         if not f.is_file():
-            parser.error(f'Missing {f}; use the repository root after applying the r17 patch')
+            parser.error(f'Missing {f}; use the repository root after applying the r18 patch')
     if args.empty and args.four:
         parser.error('--empty and --four cannot be used together')
     # This is a design fixture, not an installation/approval authority. Only
-    # catalog static app entries are eligible and no arbitrary image URL is used.
+    # catalog static and reviewed native apps are eligible; no arbitrary URL is used.
     def display_text(value, maximum):
         if not isinstance(value, str):
             return '-'
@@ -54,7 +65,7 @@ def main():
         def state(slug):
             return 'installed' if not args.empty and slug in {a[0] for a in APPS[:4]} else 'uninstalled'
         if not args.catalog:
-            return [(slug, name, category, '-', '-', state(slug)) for slug, name, category in (APPS[:4] if args.four else APPS)]
+            return [(slug, name, category, '-', '-', state(slug), 'admin' if slug in ADMIN else 'static') for slug, name, category in (APPS[:4] if args.four else APPS)]
         if args.catalog.stat().st_size > 131072:
             raise ValueError('catalog exceeds 128 KiB')
         data = json.loads(args.catalog.read_text(encoding='utf-8'))
@@ -68,18 +79,31 @@ def main():
             if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?', slug) or slug in seen or slug in {'cgi-bin','luci-static','luci','ubus','smartsafehub'}:
                 continue
             ui = item.get('web_ui')
-            if item.get('runtime') != 'router' or item.get('installer') != 'apk' or not isinstance(ui, dict) or ui.get('type') != 'static' or ui.get('path') != f'/{slug}/' or ui.get('package') not in (slug, f'smartsafehub-app-{slug}'):
+            if item.get('runtime') != 'router' or item.get('installer') != 'apk':
+                continue
+            if slug == 'network-usage-monitor' and ui is None:
+                ui = dict(zip(('type', 'path', 'package'), ADMIN[slug]))
+            if not isinstance(ui, dict):
+                continue
+            kind = 'admin' if slug in ADMIN else 'static'
+            if kind == 'admin':
+                if tuple(ui.get(k) for k in ('type', 'path', 'package')) != ADMIN[slug]:
+                    continue
+            elif ui.get('type') != 'static' or ui.get('path') != f'/{slug}/' or ui.get('package') not in (slug, f'smartsafehub-app-{slug}'):
+                continue
+            pins = item.get('packages')
+            if not isinstance(pins, list) or not any(isinstance(pin, dict) and pin.get('name') == ui.get('package') for pin in pins):
                 continue
             if args.four and slug not in {a[0] for a in APPS[:4]}:
                 continue
             name = display_text(item.get('name'), 480)
             category = item.get('category')
             if category not in ('entertainment','utilities','network','security','smart_home','other'):
-                category = 'smart_home' if category == 'iot' else 'other'
+                category = 'smart_home' if category == 'iot' or slug == 'jarbis' else 'network' if slug in ADMIN else 'other'
             icon = item.get('icon_image_url')
             if not isinstance(icon, str) or not re.fullmatch(r'https://www\.smartsafehub\.com/media/app-icons/[a-f0-9]{32}\.png', icon):
                 icon = '-'
-            rows.append((slug, slug if name == '-' else name, category, display_text(item.get('summary'),720), icon, state(slug)))
+            rows.append((slug, slug if name == '-' else name, category, display_text(item.get('summary'),720), icon, state(slug), kind))
             seen.add(slug)
         return rows
 
@@ -150,6 +174,9 @@ esac''')
                     if not path_info:
                         # Prevent preview launch links from navigating to an actual router.
                         payload = payload.replace(b'href="http://127.0.0.1/#apps"', b'href="/preview-app/manage"')
+                        for slug, (_, path, _) in ADMIN.items():
+                            path = '/' + path if path.startswith('#') else path
+                            payload = payload.replace(f'href="http://127.0.0.1{path}"'.encode(), f'href="/preview-app/{slug}"'.encode())
                         payload = payload.replace(b'href="http://127.0.0.1/', b'href="/preview-app/')
                     self.send_response(status)
                     for key, value in headers: self.send_header(key, value)

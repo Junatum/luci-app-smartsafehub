@@ -55,3 +55,12 @@ test('installation status combines with categories, search and favorites; recent
   assert.deepEqual(ids('recent'),['image-studio']);
   assert.deepEqual(ids('recent','','uninstalled'),[]);
 });
+
+test('reviewed management apps share the library filters and recent ordering',()=>{
+  const catalog=[...apps,{id:'jarbis',name:'Jarbis',description:'Smart home',category:'smart_home',status:'installed',index:3},{id:'travelmate',name:'Travelmate',description:'Wi-Fi',category:'network',status:'uninstalled',index:4}];
+  const state=normalizeState({recent:['jarbis','travelmate'],favorites:['travelmate']},catalog.map(a=>a.id),'en');
+  assert.deepEqual(selectApps(catalog,state,'smart_home','','installed').map(a=>a.id),['jarbis']);
+  assert.deepEqual(selectApps(catalog,state,'network','travel','uninstalled').map(a=>a.id),['travelmate']);
+  assert.deepEqual(selectApps(catalog,state,'favorite','','uninstalled').map(a=>a.id),['travelmate']);
+  assert.deepEqual(selectApps(catalog,state,'recent','').map(a=>a.id),['jarbis']);
+});

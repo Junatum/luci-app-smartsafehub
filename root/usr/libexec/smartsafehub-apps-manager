@@ -559,6 +559,8 @@ launcher_category() {
   iot) printf smart_home;;
   *)
    case "$2" in
+    jarbis) printf smart_home;;
+    travelmate|wake-on-lan|network-usage-monitor) printf network;;
     retro-arcade|merge-it|sudoku|block-puzzle|potion-sort) printf entertainment;;
     image-studio|pdf-studio|qr-studio|arcdrop) printf utilities;;
     *) printf other;;
@@ -592,15 +594,21 @@ launcher_catalog_rows() (
   [ "$(field "$CATALOG" "@.apps[$current].id")" = "$slug" ] || continue
   [ "$(field "$CATALOG" "@.apps[$current].runtime")" = router ] || continue
   [ "$(field "$CATALOG" "@.apps[$current].installer")" = apk ] || continue
-  [ "$(field "$CATALOG" "@.apps[$current].web_ui.type")" = static ] || continue
+  kind="$(field "$CATALOG" "@.apps[$current].web_ui.type")"
   pkg="$(web_ui_package "$slug" "$current" || :)"
-  case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac
+  # Match Hub's reviewed native route policy. Never persist an arbitrary
+  # destination URL; the CGI uses a fixed route for each native app.
+  case "$slug:$kind:$pkg" in
+   network-usage-monitor:luci:luci-app-nlbwmon|network-usage-monitor::luci-app-nlbwmon|wake-on-lan:luci:luci-app-wol|travelmate:luci:luci-app-travelmate|jarbis:smartsafehub:jarbis) kind=admin;;
+   *:static:*) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+   *) continue;;
+  esac
   label="$(launcher_text "@.apps[$current].name" 480)"
   summary="$(launcher_text "@.apps[$current].summary" 720)"
   category="$(launcher_category "$(field "$CATALOG" "@.apps[$current].category")" "$slug")"
   url="$(launcher_text "@.apps[$current].icon_image_url" 200)"
   launcher_icon_url "$url" || url=-
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}" "$category" "${summary:--}" "$url"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}" "$category" "${summary:--}" "$url" "$kind"
  done
 )
 
@@ -621,19 +629,25 @@ launcher_list() (
  # permits offline access after reboot. Verify actual APK/file ownership again.
  if [ -f "$LAUNCHER_CACHE" ] && [ ! -L "$LAUNCHER_CACHE" ]; then cat "$LAUNCHER_CACHE"
  elif [ -s "$CATALOG" ]; then launcher_catalog_rows
- fi | while IFS="$(printf '\t')" read -r slug pkg label category summary icon; do
+ fi | while IFS="$(printf '\t')" read -r slug pkg label category summary icon kind; do
   [ -z "${2:-}" ] || [ "$slug" = "$2" ] || continue
   static_app_id "$slug" || continue
-  case "$slug:$pkg" in arcdrop:smartsafehub-app-arcdrop|retro-arcade:smartsafehub-app-retro-arcade) ;;
-   arcdrop:*|retro-arcade:*) continue;;
-   *) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+  kind="${kind:-static}" # r14-r17 offline caches had no kind column.
+  case "$kind:$slug:$pkg" in
+   admin:network-usage-monitor:luci-app-nlbwmon|admin:wake-on-lan:luci-app-wol|admin:travelmate:luci-app-travelmate|admin:jarbis:jarbis)
+    # Preserve the legacy static-only launcher-list/details contract.
+    [ "${1:-}" = store ] || continue;;
+   static:arcdrop:smartsafehub-app-arcdrop|static:retro-arcade:smartsafehub-app-retro-arcade) ;;
+   static:arcdrop:*|static:retro-arcade:*|static:network-usage-monitor:*|static:wake-on-lan:*|static:travelmate:*|static:jarbis:*) continue;;
+   static:*) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+   *) continue;;
   esac
   # A catalog entry alone must never create a launch link. Distinguish an
   # absent package from a present package whose web entry needs repair.
   state=uninstalled
   if installed "$pkg"; then
    state=unavailable
-   if static_app_ready "$slug" "$pkg"; then
+   if [ "$kind" = admin ] || static_app_ready "$slug" "$pkg"; then
     state=installed
     if [ "$slug" = arcdrop ]; then
      cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
@@ -650,7 +664,7 @@ launcher_list() (
    fi
    launcher_icon_url "${icon:--}" || icon=-
    printf '%s\t%s\t%s\t%s\t%s' "$slug" "${label:-$slug}" "$category" "${summary:--}" "$icon"
-   if [ "${1:-}" = store ]; then printf '\t%s' "$state"; fi
+   if [ "${1:-}" = store ]; then printf '\t%s\t%s' "$state" "$kind"; fi
    printf '\n'
   else
    printf '%s\t%s\n' "$slug" "${label:-$slug}"

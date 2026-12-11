@@ -221,18 +221,19 @@ printf '/www/arcdrop/index.html\n' > "$TMP/lists/smartsafehub-app-arcdrop.list"
 manager="$SMARTSAFEHUB_APPS_MANAGER_BIN"
 stage='app catalog cache'
 "$manager" launcher-cache
-expect_lines 3 "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+expect_lines 4 "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
 stage='installed app list'
 "$manager" launcher-list > "$TMP/out"
 expect_lines 1 "$TMP/out"
 grep -q '^future-game' "$TMP/out"
 stage='store state before ArcDrop CGI is ready'
 "$manager" launcher-store > "$TMP/store"
-expect_lines 3 "$TMP/store"
-grep -Eq '^future-game[[:space:]].*[[:space:]]installed$' "$TMP/store"
-grep -Eq '^arcdrop[[:space:]].*[[:space:]]unavailable$' "$TMP/store"
-grep -Eq '^uninstalled[[:space:]].*[[:space:]]uninstalled$' "$TMP/store"
-! grep -Eq '^(cgi-bin|wake-on-lan|other-game)[[:space:]]' "$TMP/store" || exit 1
+expect_lines 4 "$TMP/store"
+grep -Eq '^future-game[[:space:]].*[[:space:]]installed[[:space:]]static$' "$TMP/store"
+grep -Eq '^arcdrop[[:space:]].*[[:space:]]unavailable[[:space:]]static$' "$TMP/store"
+grep -Eq '^uninstalled[[:space:]].*[[:space:]]uninstalled[[:space:]]static$' "$TMP/store"
+grep -Eq '^wake-on-lan[[:space:]].*[[:space:]]uninstalled[[:space:]]admin$' "$TMP/store"
+! grep -Eq '^(cgi-bin|other-game)[[:space:]]' "$TMP/store" || exit 1
 stage='ArcDrop readiness'
 printf '#!/bin/sh\n' > "$TMP/www/cgi-bin/arcdrop"
 chmod +x "$TMP/www/cgi-bin/arcdrop"
@@ -389,6 +390,55 @@ expect_cgi_page 'data-id="future-game" data-category="entertainment" data-status
 ! grep -Fq 'data-status="installed"' "$TMP/page" || exit 1
 # A zero-installed library still shows approved apps; a truly empty catalog does not.
 : > "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+expect_cgi_page '열 수 있는 앱이 없습니다'
+stage='reviewed native apps and offline state'
+cat > "$TMP/runtime/apps-catalog.json" <<'JSON'
+{"schema":1,"apps":[
+{"id":"jarbis","name":"Jarbis","icon_image_url":"https://www.smartsafehub.com/media/app-icons/dddddddddddddddddddddddddddddddd.png","runtime":"router","installer":"apk","web_ui":{"type":"smartsafehub","path":"#smarthome","package":"jarbis"},"packages":[{"name":"jarbis"}]},
+{"id":"travelmate","name":"Travelmate","runtime":"router","installer":"apk","web_ui":{"type":"luci","path":"/cgi-bin/luci/admin/services/travelmate","package":"luci-app-travelmate"},"packages":[{"name":"luci-app-travelmate"}]},
+{"id":"wake-on-lan","name":"Wake-on-LAN","runtime":"router","installer":"apk","web_ui":{"type":"luci","path":"/cgi-bin/luci/admin/services/wol","package":"luci-app-wol"},"packages":[{"name":"luci-app-wol"}]},
+{"id":"network-usage-monitor","name":"Network usage","runtime":"router","installer":"apk","web_ui":{"type":"luci","path":"/cgi-bin/luci/admin/services/nlbw/display","package":"luci-app-nlbwmon"},"packages":[{"name":"luci-app-nlbwmon"}]},
+{"id":"unknown-native","name":"Wrong route","runtime":"router","installer":"apk","web_ui":{"type":"luci","path":"/cgi-bin/luci/admin/services/wol","package":"luci-app-wol"},"packages":[{"name":"luci-app-wol"}]}
+]}
+JSON
+cp "$TMP/runtime/apps-catalog.json" "$TMP/native-catalog"
+"$manager" launcher-cache
+expect_lines 4 "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
+rm "$TMP/runtime/apps-catalog.json"
+: > "$TMP/lists/jarbis.list"
+: > "$TMP/lists/luci-app-travelmate.list"
+: > "$TMP/lists/luci-app-nlbwmon.list"
+"$manager" launcher-store > "$TMP/store"
+expect_lines 4 "$TMP/store"
+grep -Eq '^jarbis[[:space:]].*[[:space:]]installed[[:space:]]admin$' "$TMP/store"
+grep -Eq '^wake-on-lan[[:space:]].*[[:space:]]uninstalled[[:space:]]admin$' "$TMP/store"
+"$manager" launcher-list > "$TMP/out"
+expect_lines 0 "$TMP/out"
+expect_cgi_page 'href="http://192.168.44.1/#smarthome"'
+grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/travelmate"' "$TMP/page"
+grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/nlbw/display"' "$TMP/page"
+grep -Fq 'data-id="wake-on-lan" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"' "$TMP/page"
+! grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/wol"' "$TMP/page" || exit 1
+grep -Fq 'src="https://www.smartsafehub.com/media/app-icons/dddddddddddddddddddddddddddddddd.png"' "$TMP/page"
+grep -Fq 'data-i18n="adminRequired">관리자 전용' "$TMP/page"
+grep -Fq 'data-i18n="openAdmin">관리 화면 열기' "$TMP/page"
+: > "$TMP/lists/luci-app-wol.list"
+expect_cgi_page 'href="http://192.168.44.1/cgi-bin/luci/admin/services/wol"'
+rm "$TMP/lists/luci-app-travelmate.list"
+expect_cgi_page 'data-id="travelmate" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"'
+! grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/travelmate"' "$TMP/page" || exit 1
+stage='native route and package validation'
+python3 - "$TMP/native-catalog" "$TMP/runtime/apps-catalog.json" <<'PYNATIVE'
+import json,sys
+with open(sys.argv[1]) as f: data=json.load(f)
+data['apps'][0]['web_ui']['path']='#apps'
+data['apps'][1]['packages']=[{'name':'unrelated'}]
+data['apps'][2]['web_ui']['path']='/cgi-bin/luci/admin/system/reboot'
+data['apps'][3]['web_ui']={'type':'none','path':'','package':''}
+with open(sys.argv[2],'w') as f: json.dump(data,f)
+PYNATIVE
+"$manager" launcher-cache
+expect_lines 0 "$SMARTSAFEHUB_APPS_LAUNCHER_CACHE"
 expect_cgi_page '열 수 있는 앱이 없습니다'
 stage='exact resource allowlist'
 python3 - "$ROOT/root/etc/uhttpd/smartsafehub-root.json" <<'PYROUTE'
