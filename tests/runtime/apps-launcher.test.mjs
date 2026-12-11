@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeState, selectApps, recordRecent} from '../../root/usr/lib/smartsafehub/launcher/launcher.mjs';
+import {normalizeState, selectApps, recordRecent, initLauncher} from '../../root/usr/lib/smartsafehub/launcher/launcher.mjs';
 const apps=[{id:'retro-arcade',name:'Retro Arcade',description:'Classic games',category:'entertainment',index:0},{id:'image-studio',name:'Image Studio',description:'Edit photos',category:'utilities',index:1},{id:'sudoku',name:'Sudoku',description:'Number puzzle',category:'entertainment',index:2}];
 const ids=apps.map(a=>a.id);
 const initial=()=>normalizeState(null,ids,'en');
@@ -63,4 +63,37 @@ test('reviewed management apps share the library filters and recent ordering',()
   assert.deepEqual(selectApps(catalog,state,'network','travel','uninstalled').map(a=>a.id),['travelmate']);
   assert.deepEqual(selectApps(catalog,state,'favorite','','uninstalled').map(a=>a.id),['travelmate']);
   assert.deepEqual(selectApps(catalog,state,'recent','').map(a=>a.id),['jarbis']);
+});
+
+
+test('known app names and summaries remain authoritative when the launcher language changes',()=>{
+  // Lightweight DOM fixture: exercise the real initializer and language/search
+  // event handlers rather than just testing the input data or a static string.
+  const element=(textContent='')=>({textContent,value:'',dataset:{},children:[],listeners:{},attributes:{},hidden:false,
+    setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,fn){this.listeners[k]=fn;},
+    querySelector(){return null;},append(child){this.children=this.children.filter(x=>x!==child);this.children.push(child);}});
+  const name=element('ArcDrop from Hub'), summary=element('Updated Hub summary & details'), category=element('유용한 도구');
+  const favorite=element(), star=element(), link=element();favorite.querySelector=()=>star;
+  const card=element();card.dataset={id:'arcdrop',category:'utilities',status:'installed'};
+  const parts={'.app-name':name,'.description':summary,'.category':category,'.favorite':favorite,'.app':link};
+  card.querySelector=selector=>parts[selector]||null;
+  const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
+  get('apps').children=[card];get('theme').querySelector=()=>element();
+  const separator=element(), doc={getElementById:get,documentElement:element(),querySelector:()=>separator,
+    querySelectorAll:selector=>selector==='.app-card'?[card]:[]};
+  const globals={localStorage:{getItem:()=>null,setItem(){}},navigator:{language:'ko'},matchMedia:()=>({matches:false}),window:{addEventListener(){}}};
+  const saved=Object.fromEntries(Object.keys(globals).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+  try{
+    for(const [k,v] of Object.entries(globals))Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});
+    initLauncher(doc);
+    for(const [language,label] of [['ko','유용한 도구'],['en','Utilities'],['ja','便利なツール']]){
+      get('language').value=language;get('language').listeners.change();
+      assert.equal(name.textContent,'ArcDrop from Hub');
+      assert.equal(summary.textContent,'Updated Hub summary & details');
+      assert.equal(category.textContent,label);
+      get('search').value='Updated Hub summary';get('search').listeners.input();assert.equal(card.hidden,false);
+      get('search').value='no match';get('search').listeners.input();assert.equal(card.hidden,true);
+      get('search').value='';
+    }
+  }finally{for(const [k,d] of Object.entries(saved)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
 });

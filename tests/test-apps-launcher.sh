@@ -287,6 +287,19 @@ done
 sed 's/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccccccccc/g' "$TMP/original-catalog" > "$TMP/runtime/apps-catalog.json"
 "$manager" launcher-cache
 [ ! -s "$TEST_NETWORK_REQUESTS" ]
+stage='updated Hub name and summary for a known app'
+python3 - "$TMP/runtime/apps-catalog.json" <<'PYMETA'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1])
+data=json.loads(p.read_text())
+app=next(a for a in data['apps'] if a['id']=='arcdrop')
+app.update(name='ArcDrop Hub updated', summary='Hub updated summary & details')
+p.write_text(json.dumps(data))
+PYMETA
+"$manager" launcher-cache
+"$manager" launcher-details > "$TMP/details"
+grep -Fq "$(printf 'arcdrop\tArcDrop Hub updated\tutilities\tHub updated summary & details\t-')" "$TMP/details"
 stage='offline app list'
 rm "$TMP/runtime/apps-catalog.json"
 "$manager" launcher-list > "$TMP/out"
@@ -322,7 +335,9 @@ expect_cgi_page() {
 # Do not inherit CGI request values from the invoking environment.
 export HTTPS='' PATH_INFO='' QUERY_STRING=''
 export REQUEST_METHOD=GET HTTP_HOST=apps.smartsafehub.com SERVER_ADDR="$TEST_LAN_IP" REMOTE_ADDR=192.168.44.20
-expect_cgi_page 'href="http://192.168.44.1/future-game/"'
+expect_cgi_page 'href="http://192.168.44.1/future-game/" rel="noopener noreferrer"'
+grep -Fq 'class="app-name">ArcDrop Hub updated</h3><p class="description">Hub updated summary &amp; details</p>' "$TMP/page"
+grep -Fq 'class="app-name">Absent</h3><p class="description"></p>' "$TMP/page"
 grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"
 ! grep -Fq '<script>' "$TMP/page" || exit 1
 grep -Fq '&lt;img src=x onerror=alert(1)&gt;' "$TMP/page"
@@ -333,7 +348,7 @@ grep -Fq "script-src 'self'; style-src 'self'; img-src 'self' https://www.smarts
 grep -Fq 'referrerpolicy="no-referrer"' "$TMP/page"
 expect_lines 1 "$TEST_JOB_REQUESTS"
 ! grep -Fq 'https://evil.example' "$TMP/page" || exit 1
-grep -Fq 'data-id="uninstalled" data-category="other" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"' "$TMP/page"
+grep -Fq 'data-id="uninstalled" data-category="other" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps" target="_blank" rel="noopener noreferrer"' "$TMP/page"
 grep -Fq 'data-i18n="installGuide">설치 안내' "$TMP/page"
 grep -Fq 'data-status-filter="installed"' "$TMP/page"
 grep -Fq 'data-status-filter="uninstalled"' "$TMP/page"
@@ -379,13 +394,17 @@ expect_cgi '404 Not Found' QUERY_STRING=foo
 expect_cgi 'Content-Type: text/html' REQUEST_METHOD=HEAD
 expect_lines 4 "$TEST_JOB_REQUESTS"
 [ ! -s "$TEST_NETWORK_REQUESTS" ]
+stage='repair link opens a new tab'
+chmod -x "$TMP/www/cgi-bin/arcdrop"
+expect_cgi_page 'data-id="arcdrop" data-category="utilities" data-status="unavailable"><a class="app" href="http://192.168.44.1/#apps" target="_blank" rel="noopener noreferrer"'
+chmod +x "$TMP/www/cgi-bin/arcdrop"
 stage='launcher removal and empty list'
 rm "$TMP/lists/future-game.list"
 "$manager" launcher-list > "$TMP/out"
 ! grep -q '^future-game' "$TMP/out" || exit 1
 expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
 rm "$TMP/lists/smartsafehub-app-arcdrop.list"
-expect_cgi_page 'data-id="future-game" data-category="entertainment" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"'
+expect_cgi_page 'data-id="future-game" data-category="entertainment" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps" target="_blank" rel="noopener noreferrer"'
 ! grep -Fq 'href="http://192.168.44.1/future-game/' "$TMP/page" || exit 1
 ! grep -Fq 'data-status="installed"' "$TMP/page" || exit 1
 # A zero-installed library still shows approved apps; a truly empty catalog does not.
@@ -417,7 +436,7 @@ expect_lines 0 "$TMP/out"
 expect_cgi_page 'href="http://192.168.44.1/#smarthome"'
 grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/travelmate"' "$TMP/page"
 grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/nlbw/display"' "$TMP/page"
-grep -Fq 'data-id="wake-on-lan" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"' "$TMP/page"
+grep -Fq 'data-id="wake-on-lan" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps" target="_blank" rel="noopener noreferrer"' "$TMP/page"
 ! grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/wol"' "$TMP/page" || exit 1
 grep -Fq 'src="https://www.smartsafehub.com/media/app-icons/dddddddddddddddddddddddddddddddd.png"' "$TMP/page"
 grep -Fq 'data-i18n="adminRequired">관리자 전용' "$TMP/page"
@@ -425,7 +444,7 @@ grep -Fq 'data-i18n="openAdmin">관리 화면 열기' "$TMP/page"
 : > "$TMP/lists/luci-app-wol.list"
 expect_cgi_page 'href="http://192.168.44.1/cgi-bin/luci/admin/services/wol"'
 rm "$TMP/lists/luci-app-travelmate.list"
-expect_cgi_page 'data-id="travelmate" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps"'
+expect_cgi_page 'data-id="travelmate" data-category="network" data-status="uninstalled"><a class="app" href="http://192.168.44.1/#apps" target="_blank" rel="noopener noreferrer"'
 ! grep -Fq 'href="http://192.168.44.1/cgi-bin/luci/admin/services/travelmate"' "$TMP/page" || exit 1
 stage='native route and package validation'
 python3 - "$TMP/native-catalog" "$TMP/runtime/apps-catalog.json" <<'PYNATIVE'

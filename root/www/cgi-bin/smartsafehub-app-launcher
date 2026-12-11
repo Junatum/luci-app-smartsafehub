@@ -97,15 +97,16 @@ else
   esac
   # Uninstalled or incomplete apps only link to the authenticated Apps UI.
   # This is a navigation hint, never an install request or an RPC endpoint.
+  target=
   case "$state" in
    installed)
     path="$launch_path"; status_label='설치됨'
     if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else action=launch; action_label='실행하기'; fi;;
-   uninstalled) path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
-   unavailable) path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
+   uninstalled) target=' target="_blank"'; path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
+   unavailable) target=' target="_blank"'; path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
    *) continue;;
   esac
-  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s" rel="noreferrer"><div class="art"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path"
+  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s"%s rel="noopener noreferrer"><div class="art"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path" "$target"
   # Inline, local graphical fallbacks (not letters or remote assets).
   case "$slug:$category" in
    merge-it:*) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="5" y="5" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="26" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="5" width="17" height="17" rx="5" fill="currentColor"/><rect x="5" y="26" width="17" height="17" rx="5" fill="currentColor"/><path d="M10 34h7m-3.5-3.5v7M31 13.5h7m-3.5-3.5v7" stroke="#ad653d" stroke-width="2" stroke-linecap="round"/></svg>';;
