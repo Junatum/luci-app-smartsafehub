@@ -213,9 +213,11 @@ recovery_boot_mac() (
 )
 
 recovery_verify_state() {
+    local compatible board
     [ "$(id -u)" = 0 ] && [ -f /tmp/failsafe ] &&
-        [ "$(cat /tmp/sysinfo/board_name)" = iptime,ax3000sm ] &&
-        tr '\000' '\n' < /proc/device-tree/compatible | grep -qx 'iptime,ax3000sm' || {
+        board="$(cat /tmp/sysinfo/board_name)" && [ "$board" = iptime,ax3000sm ] &&
+        compatible="$(tr '\000' '\n' < /proc/device-tree/compatible)" &&
+        printf '%s\n' "$compatible" | grep -x 'iptime,ax3000sm' >/dev/null || {
         recovery_error NOT_AX3000SM_FAILSAFE; return 1;
     }
     recovery_mount_safe /proc || { recovery_error OVERLAY_OR_ROOT_UNSAFE; return 1; }

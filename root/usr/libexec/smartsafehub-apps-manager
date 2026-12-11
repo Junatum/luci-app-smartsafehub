@@ -900,7 +900,7 @@ preflight_install() {
  case "$memory" in ''|*[!0-9]*) return 26;; esac
  case "$storage" in ''|*[!0-9]*) return 26;; esac
  [ "$memory" -le 131072 ] && [ "$storage" -le 131072 ] || return 26
- available_memory="$(awk '/^MemTotal:/ {print int($2/1024); exit}' "$MEMINFO" 2>/dev/null)"
+ available_memory="$(awk '/^MemTotal:/ {print int($2/1024); exit}' "$MEMINFO" 2>/dev/null)" || return 26
  available_storage="$(df -Pk "$OVERLAY" 2>/dev/null | awk 'END {print int($4/1024)}')"
  [ -n "$available_memory" ] && [ "$available_memory" -ge "$memory" ] || return 26
  [ -n "$available_storage" ] && [ "$available_storage" -ge "$storage" ] || return 26

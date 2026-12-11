@@ -146,6 +146,19 @@ grep -Eq '^last_result[[:space:]]+rebooting$' "$STATE" || fail 'successful sched
 MOCK_ENABLED=1 MOCK_FREQUENCY=daily run_helper run-once
 [ "$(wc -l < "$REBOOT_LOG" | tr -d ' ')" -eq 1 ] || fail 'same schedule key must not cause a duplicate reboot'
 
+# A plausible uptime from a failed reader must never allow a reboot.
+rm -f "$STATE"
+: > "$REBOOT_LOG"
+cat > "$TMP/bin/cut" <<'EOF_CUT'
+#!/bin/sh
+printf '7200.00\n'
+exit 1
+EOF_CUT
+chmod +x "$TMP/bin/cut"
+MOCK_ENABLED=1 MOCK_FREQUENCY=daily run_helper run-once
+[ ! -s "$REBOOT_LOG" ] || fail 'failed partial uptime must not authorize a scheduled reboot'
+rm -f "$TMP/bin/cut"
+
 # A recently booted router must not enter a reboot loop in the same schedule minute.
 rm -f "$STATE"
 : > "$REBOOT_LOG"

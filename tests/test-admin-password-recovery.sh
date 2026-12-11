@@ -174,6 +174,26 @@ reset_fixture() {
 	: > "$CALLS"
 }
 
+# A failed mount-table read may still contain an overlay line. Neither
+# destructive reset nor password recovery is authorized by partial stdout.
+sed 's|^\. /lib/functions.sh$|:|' "$RESET_HANDLER" > "$TMP_DIR/reset-fixture"
+: > "$TMP_DIR/mounts"
+for seconds in 6 10; do
+    (
+        grep() { printf '/dev/ubi0_2 /overlay ubifs rw 0 0\n'; return 2; }
+        ACTION=released SEEN="$seconds"
+        SMARTSAFEHUB_RESET_PROC_MOUNTS="$TMP_DIR/mounts"
+        SMARTSAFEHUB_RESET_RECOVERY_HELPER="$MOCK_BIN/reboot"
+        SMARTSAFEHUB_RESET_FACTORYRESET_BIN="$MOCK_BIN/reboot"
+        SMARTSAFEHUB_RESET_REBOOT_BIN="$MOCK_BIN/reboot"
+        SMARTSAFEHUB_RESET_CONSOLE_FILE="$TMP_DIR/reset-console"
+        export MOCK_CALLS="$CALLS" MOCK_REBOOTED="$TMP_DIR/reset-rebooted"
+        . "$TMP_DIR/reset-fixture"
+        wait
+    )
+    [ ! -s "$CALLS" ] && [ ! -e "$TMP_DIR/reset-rebooted" ] || fail 'partial mount read authorized reset'
+done
+
 reset_fixture
 run_helper request
 for _i in 1 2 3 4 5; do

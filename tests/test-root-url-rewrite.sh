@@ -128,6 +128,7 @@ set -eu
 : "${SMARTSAFEHUB_TEST_HANDLER:?}"
 : "${SMARTSAFEHUB_TEST_CMDLINE:?}"
 [ "${1:-}" = 'restart' ] || exit 1
+[ "${SMARTSAFEHUB_TEST_RESTART_FAILURE:-0}" = 0 ] || exit 1
 count="$(cat "$SMARTSAFEHUB_TEST_RESTART" 2>/dev/null || printf '0')"
 printf '%s\n' "$((count + 1))" > "$SMARTSAFEHUB_TEST_RESTART"
 
@@ -222,7 +223,7 @@ SMARTSAFEHUB_TEST_STALE_PID=1
 export SMARTSAFEHUB_TEST_REAL_TR SMARTSAFEHUB_TEST_READ_FAILURE SMARTSAFEHUB_TEST_STALE_PID
 cat > "$TMP_DIR/bin/tr" <<'STUB'
 #!/bin/sh
-if [ -f "$SMARTSAFEHUB_TEST_READ_FAILURE" ]; then
+if [ "${SMARTSAFEHUB_TEST_READ_FAILURE_ALL:-0}" = 1 ] || [ -f "$SMARTSAFEHUB_TEST_READ_FAILURE" ]; then
 	rm -f "$SMARTSAFEHUB_TEST_READ_FAILURE"
 	printf 'uhttpd -H %s ' "$SMARTSAFEHUB_TEST_HANDLER"
 	printf 'tr: read error: No such process\n' >&2
@@ -245,6 +246,22 @@ sh "$HELPER" --install --reconcile 2> "$TMP_DIR/race.err"
 [ "$(cat "$RESTART_FILE")" = '6' ] || fail 'failed partial read must not hide missing handler'
 [ "$(cat "$COMMIT_FILE")" = '3' ] || fail 'race repair must not change UCI unnecessarily'
 tr '\000' '\n' < "$CMDLINE_FILE" | grep -Fxq "$HANDLER" || fail 'repair must restore the handler'
+
+# Unknown runtime state is not proof that the old handler was removed.
+export SMARTSAFEHUB_TEST_READ_FAILURE_ALL=1
+if sh "$HELPER" --remove --reconcile 2> "$TMP_DIR/race.err"; then
+	fail 'persistent unreadable PIDs must not report successful removal'
+fi
+[ ! -s "$TMP_DIR/race.err" ] || fail 'persistent read errors must not leak raw stderr'
+[ "$(cat "$RESTART_FILE")" = '7' ] || fail 'unknown runtime state must trigger one bounded restart'
+unset SMARTSAFEHUB_TEST_READ_FAILURE_ALL
+sh "$HELPER" --remove --reconcile || fail 'removal must succeed once a verified clean runtime is available'
+export SMARTSAFEHUB_TEST_RESTART_FAILURE=1
+if sh "$HELPER" --install --reconcile; then
+	fail 'restart failure must not be reported as success'
+fi
+unset SMARTSAFEHUB_TEST_RESTART_FAILURE
+sh "$HELPER" --install --reconcile || fail 'install must recover after restart failure'
 
 if grep -Fq 'index_page' "$LOG_FILE"; then
 	fail 'root entry helper must never read or write index_page'
