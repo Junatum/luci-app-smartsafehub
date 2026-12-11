@@ -25,3 +25,69 @@ dialog{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);border:1p
 .library-tools .sort-control select{appearance:none;-webkit-appearance:none;width:100%;min-width:0;min-height:44px;padding-right:40px}
 .sort-chevron{position:absolute;right:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
 @media(forced-colors:active){.sort-chevron{color:ButtonText}}
+
+/* The phone launcher prioritizes opening apps over promotional content. */
+@media(max-width:480px){
+  .shell{padding-inline:12px;padding-bottom:16px}
+  .header{gap:8px;padding:12px 0;align-items:center}
+  .brand{font-size:19px;gap:8px;min-width:0}
+  .brand-mark{width:32px;height:32px;border-radius:10px;flex:none}
+  .brand-mark svg{width:19px;height:19px}
+  .header-actions{width:100%;justify-content:flex-end;gap:6px;flex-wrap:nowrap}
+  .language-control{position:relative;display:inline-flex;min-width:0;margin-right:auto}
+  .header .language-control select{appearance:none;-webkit-appearance:none;min-height:44px;height:44px;padding:0 28px 0 12px;font-size:16px;min-width:0;max-width:100%}
+  .language-control::after{content:"";position:absolute;right:12px;top:18px;width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+  .header .icon-button,.header .share-button{min-height:44px;height:44px}
+  .header .icon-button{width:44px;font-size:20px;flex:none}
+  .header .share-button{white-space:nowrap;font-size:13px;flex:none}
+  .hero{display:block;min-height:0;padding:14px 16px;border-radius:16px;box-shadow:none}
+  .hero .eyebrow,.hero p,.hero-art{display:none}
+  .hero h1{font-size:clamp(21px,5.6vw,26px);line-height:1.25;margin:0;overflow-wrap:anywhere}
+  .connected{margin-top:8px;padding:4px 8px;font-size:11px;max-width:100%;gap:6px}
+  .connected>span:first-child{flex:none}
+  .library{margin:18px 0 24px}
+  .section-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:10px}
+  .section-heading>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .section-heading h2{font-size:22px;line-height:1.3}
+  .section-heading p{font-size:12px;margin:0;white-space:normal}
+  .library-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px}
+  .search{padding:0 9px;gap:6px;min-height:44px}
+  .search input{font-size:16px;width:100%;min-width:0}
+  .library-tools .sort-control{max-width:160px}
+  .library-tools .sort-control select{font-size:16px;height:44px;min-height:44px;padding-left:9px;padding-right:32px}
+  .sort-chevron{right:10px;width:14px;height:14px}
+  .status-filters{display:flex;flex-wrap:nowrap;gap:5px;margin-bottom:6px}
+  .status-filters button{flex:1 1 auto;min-width:0;min-height:44px;padding:5px 5px;font-size:12px;line-height:1.3;white-space:normal;overflow-wrap:anywhere;border-radius:10px}
+  .install-hint{font-size:11px;line-height:1.45;margin-bottom:8px;word-break:keep-all;overflow-wrap:anywhere}
+  #filters{flex-wrap:nowrap;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline:4px;margin-bottom:12px;padding:4px 3px 7px;scrollbar-width:thin}
+  #filters button{flex:none;min-height:44px;padding:6px 12px;font-size:12px}
+  #filters::-webkit-scrollbar{height:4px}
+  #filters::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  .grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  .app-card{border-radius:14px;box-shadow:none}
+  .app{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:start;gap:10px;padding:12px;overflow:visible}
+  .art{height:64px;width:64px;border-radius:14px}
+  .art:before,.art:after{display:none}
+  .app-icon,.official-icon{width:58px;height:58px;border-radius:13px;box-shadow:none}
+  .app-info{padding:0;gap:4px;min-width:0}
+  .card-meta,.app-name{padding-right:43px}
+  .card-meta{justify-content:flex-start;gap:4px}
+  .category,.app-status,.admin-label{font-size:11px}
+  .app-name{font-size:16px;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}
+  .description{font-size:12px;line-height:1.5;min-height:0;-webkit-line-clamp:2;word-break:keep-all;overflow-wrap:anywhere}
+  .launch{min-height:36px;padding:6px 9px;font-size:12px;line-height:1.4;gap:5px;border-radius:8px}
+  .launch>span:first-child{min-width:0;overflow-wrap:anywhere}
+  .launch>span:last-child{flex:none;font-size:15px}
+  .favorite{width:44px;height:44px;right:8px;top:8px;font-size:22px;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
+  .favorite[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+  .empty{padding:24px 12px}
+  footer{padding:16px 0;gap:10px;overflow-wrap:anywhere}
+  dialog{padding:16px;max-height:calc(100% - 24px)}
+  #share-url{font-size:16px}
+  .dialog-heading .icon-button,.primary{min-height:44px}
+}
+@media(max-width:350px){
+  .app{grid-template-columns:56px minmax(0,1fr);gap:8px;padding:10px}
+  .art{width:56px;height:56px}
+  .app-icon,.official-icon{width:50px;height:50px;border-radius:11px}
+}
