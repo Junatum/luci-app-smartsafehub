@@ -128,3 +128,16 @@ test('launcher brand uses the original router Apps outline, not a custom four-sq
   assert.match(launcher[1],/stroke-linecap="round"/);
   assert.match(launcher[1],/stroke-linejoin="round"/);
 });
+
+test('official Hub icons fill the card art and restore the fallback tile on load failure',()=>{
+  const css=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/style.css',import.meta.url),'utf8');
+  const launcher=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/launcher.mjs',import.meta.url),'utf8');
+  const cgi=readFileSync(new URL('../../root/www/cgi-bin/smartsafehub-app-launcher',import.meta.url),'utf8');
+  assert.match(css,/\.art\.has-official \.app-icon\{[^}]*opacity:0[^}]*border-color:transparent/);
+  assert.match(css,/\.official-icon\{[^}]*object-fit:cover/);
+  assert.match(launcher,/const art=img\.closest\('\.art'\);const hide=\(\)=>\{img\.hidden=true;art\?\.classList\.remove\('has-official'\);\};/);
+  assert.match(cgi,/official_icon=\n  art_class='art'/);
+  assert.match(cgi,/art_class='art has-official'/);
+  assert.match(cgi,/printf '<article class="app-card %s"[\s\S]*<div class="%s"><span class="app-icon"/);
+  assert.match(cgi,/\[ -z "\$official_icon" \] \|\| printf '<img class="official-icon"/);
+});

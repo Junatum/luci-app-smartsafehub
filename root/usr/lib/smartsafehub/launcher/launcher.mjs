@@ -61,7 +61,7 @@ export function initLauncher(doc=document) {
   }
   for(const app of cards){const button=app.el.querySelector('.favorite');button.hidden=false;button.addEventListener('click',()=>{state.favorites=state.favorites.includes(app.id)?state.favorites.filter(id=>id!==app.id):[app.id,...state.favorites];save();render();if(app.el.hidden)get('filters').querySelector('[aria-pressed=true]')?.focus();});
     const link=app.el.querySelector('.app');const opened=()=>{if(app.status==='installed'){recordRecent(state,app.id);save();}};link.addEventListener('click',opened);link.addEventListener('auxclick',event=>{if(event.button===1)opened();});
-    const img=app.el.querySelector('.official-icon');if(img){const hide=()=>{img.hidden=true;};img.addEventListener('error',hide);if(img.complete&&img.naturalWidth===0)hide();}
+    const img=app.el.querySelector('.official-icon');if(img){const art=img.closest('.art');const hide=()=>{img.hidden=true;art?.classList.remove('has-official');};img.addEventListener('error',hide);if(img.complete&&img.naturalWidth===0)hide();}
   }
   for(const id of ['preferences','library-tools','filters','status-filters'])get(id).hidden=false;
   for(const button of doc.querySelectorAll('[data-filter]')){const category=button.dataset.filter;if(!['all','favorite','recent'].includes(category)&&!cards.some(a=>a.category===category))button.hidden=true;button.addEventListener('click',()=>{filter=category;render();});}
