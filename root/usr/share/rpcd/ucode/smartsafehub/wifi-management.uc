@@ -352,4 +352,4 @@ export function restore_wifi_regulatory(request) {
 	catch (e) { result = failure('WIFI_UPDATE_FAILED', '권장 무선 설정 복원에 실패했습니다.'); }
 	release_wifi_update_lock();
 	return result;
-}
+};
