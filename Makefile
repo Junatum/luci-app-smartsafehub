@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-smartsafehub
 PKG_VERSION:=0.2.37
-PKG_RELEASE:=29
+PKG_RELEASE:=30
 
 PKG_MAINTAINER:=Beomjun Kang <kals323@gmail.com>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -74,6 +74,9 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	fi
 	if [ -x /etc/init.d/smartsafehub-updater ]; then
 		/etc/init.d/smartsafehub-updater enable
+	fi
+	if [ -x /etc/init.d/smartsafehub-regulatory ]; then
+		/etc/init.d/smartsafehub-regulatory enable
 	fi
 	if [ -x /etc/init.d/smartsafehub-firmware ]; then
 		/etc/init.d/smartsafehub-firmware enable

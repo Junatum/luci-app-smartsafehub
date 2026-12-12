@@ -476,6 +476,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It '무선 국가 정책의 부팅 복원과 패키지 업데이트 안전성을 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-regulatory.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '모든 rpcd ucode 진입점과 모듈의 실제 컴파일을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-ucode-syntax.sh"
     The status should be success

@@ -322,24 +322,16 @@ function apply_regulatory_restore() {
 		return failure('WIFI_REGULATORY_UNKNOWN', '권장 무선 설정을 확인하지 못했습니다.');
 	if (policy.status != 'config_mismatch')
 		return success({ changed: false, reloaded: false });
-	let radios = [];
-	ctx.foreach('wireless', 'wifi-device', function(section) {
-		if (section.country != policy.country)
-			push(radios, { name: section['.name'], txpower: section.txpower });
-	});
-	for (let radio in radios) {
-		if (!ctx.set('wireless', radio.name, 'country', policy.country) ||
-			!ctx.set('wireless', radio.name, 'channel', 'auto') ||
-			(radio.txpower != null && !ctx.delete('wireless', radio.name, 'txpower')))
-			return failure('WIFI_CONFIG_COMMIT_FAILED', '권장 무선 설정을 저장하지 못했습니다.');
-	}
-	if (!ctx.commit('wireless'))
-		return failure('WIFI_CONFIG_COMMIT_FAILED', '권장 무선 설정을 저장하지 못했습니다.');
-	if (!run_command(['/sbin/wifi', 'reload'], 20000)) {
-		// Do not reapply a known mismatched country after a failed reload.
+	// The boot hook and RPC share the same mutation code. The RPC already
+	// holds the Wi-Fi update lock; the helper reloads only after a change.
+	const status = system(['/usr/libexec/smartsafehub-regulatory-apply', '--reload'], 30000);
+	if (status == 0)
+		return success({ changed: false, reloaded: false });
+	if (status == 10)
+		return success({ changed: true, reloaded: true });
+	if (status == 11)
 		return failure('WIFI_RUNTIME_APPLY_FAILED', '권장 설정은 저장했지만 Wi-Fi를 다시 시작하지 못했습니다. 유선 연결에서 재부팅한 뒤 확인해 주세요.');
-	}
-	return success({ changed: true, reloaded: true });
+	return failure('WIFI_CONFIG_COMMIT_FAILED', '권장 무선 설정을 저장하지 못했습니다.');
 }
 
 export function restore_wifi_regulatory(request) {
