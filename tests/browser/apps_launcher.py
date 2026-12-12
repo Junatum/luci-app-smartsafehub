@@ -4,9 +4,12 @@
 Run: python tests/browser/apps_launcher.py [--chromium /path/to/chromium]
 """
 import argparse
+import base64
 import os
 from pathlib import Path
 import subprocess
+import struct
+import zlib
 import tempfile
 
 from playwright.sync_api import sync_playwright
@@ -14,6 +17,80 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / 'root/usr/lib/smartsafehub/launcher'
 CGI = ROOT / 'root/www/cgi-bin/smartsafehub-app-launcher'
+ICON_BASE = 'https://www.smartsafehub.com/media/app-icons/'
+ICON_KEYS = {'arcdrop': 'a' * 32, 'retro-arcade': 'b' * 32, 'jarbis': 'c' * 32,
+             'image-studio': 'd' * 32, 'network-usage-monitor': 'e' * 32}
+
+
+def padded_png(transparent):
+    # A square PNG with an inset rounded square, mimicking the actual edge issue.
+    size, inset, radius = 128, 4, 29
+    rows = bytearray()
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            dx = max(inset + radius - x, x - (size - 1 - inset - radius), 0)
+            dy = max(inset + radius - y, y - (size - 1 - inset - radius), 0)
+            inside = dx * dx + dy * dy <= radius * radius
+            rows.extend((20, 110, 240, 255) if inside else (0, 0, 0, 0 if transparent else 255))
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+def icon_responses(directory=None):
+    result = {}
+    for name, key in ICON_KEYS.items():
+        if name == 'network-usage-monitor':
+            continue  # Deliberately fail this URL to test the local fallback.
+        source = directory / (name + '.png') if directory else None
+        result[ICON_BASE + key + '.png'] = (source.read_bytes() if source and source.is_file()
+                                             else padded_png(name != 'arcdrop'))
+    return result
+
+
+def verify_icon_pixels(page):
+    # Inspect actual browser pixels, not just CSS declarations. A sentinel
+    # backdrop exposes any remaining transparent padding in the rounded tile.
+    for name in ('arcdrop', 'image-studio', 'retro-arcade', 'jarbis'):
+        frame = page.locator(f'[data-id="{name}"] .icon-frame')
+        frame.evaluate("el => el.style.backgroundColor = 'rgb(255, 0, 255)'")
+        png = base64.b64encode(frame.screenshot()).decode('ascii')
+        try:
+            counts = page.evaluate("""async png => {
+                const img = new Image();
+                img.src = 'data:image/png;base64,' + png;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width; canvas.height = img.height;
+                const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+                const {width: w, height: h} = canvas;
+                const pixels = ctx.getImageData(0, 0, w, h).data;
+                let backdrop = 0, black = 0;
+                // Ignore the rounded mask's antialiased outermost pixels.
+                const r = Math.min(w, h) * .25;
+                for (let y = 2; y < h - 2; y++) {
+                    for (let x = 2; x < w - 2; x++) {
+                        const dx = Math.max(r - x, x - (w - 1 - r), 0);
+                        const dy = Math.max(r - y, y - (h - 1 - r), 0);
+                        if (dx * dx + dy * dy > (r - 2) ** 2) continue;
+                        const i = (y * w + x) * 4;
+                        const [red, green, blue] = pixels.subarray(i, i + 3);
+                        if (red > 245 && green < 10 && blue > 245) backdrop++;
+                        if (Math.max(red, green, blue) < 8) black++;
+                    }
+                }
+                return {backdrop, black};
+            }""", png)
+            assert counts['backdrop'] == 0, (name, counts)
+            if name == 'arcdrop':
+                assert counts['black'] == 0, (name, counts)
+        finally:
+            frame.evaluate("el => el.style.removeProperty('background-color')")
+    page.evaluate('window.scrollTo(0,0)')
 
 
 def fixture():
@@ -51,7 +128,9 @@ cat "$ROWS"''',
             ('other-test', 'Other test', 'other', 'Other tools', 'uninstalled', 'static'),
         ]
         rows_path = tmp / 'rows'
-        rows_path.write_text(''.join('\t'.join((a, b, c, d, '-', e, f)) + '\n' for a, b, c, d, e, f in rows))
+        rows_path.write_text(''.join('\t'.join((a, b, c, d,
+                                                  ICON_BASE + ICON_KEYS[a] + '.png' if a in ICON_KEYS else '-',
+                                                  e, f)) + '\n' for a, b, c, d, e, f in rows))
         env = dict(os.environ, PATH=f'{tmp}:{os.environ["PATH"]}', ROWS=str(rows_path),
                    SMARTSAFEHUB_APPS_MANAGER_BIN=str(tmp / 'manager'),
                    SMARTSAFEHUB_LAUNCHER_JOBS_BIN=str(tmp / 'disabled'),
@@ -74,8 +153,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
     parser.add_argument('--screenshot', type=Path)
+    parser.add_argument('--icons-dir', type=Path, help='Optional local PNGs for visual verification')
     args = parser.parse_args()
     html = fixture()
+    icons = icon_responses(args.icons_dir)
     count = 0
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=['--no-sandbox'])
@@ -85,7 +166,32 @@ def main():
                     page = browser.new_page(viewport={'width': width, 'height': 700 if width <= 480 else 900},
                                             is_mobile=width <= 480, has_touch=width <= 480,
                                             color_scheme=theme, locale=lang)
+                    def serve_icon(route):
+                        data = icons.get(route.request.url)
+                        if data is None:
+                            route.fulfill(status=404, body='')
+                        else:
+                            route.fulfill(content_type='image/png', body=data)
+
+                    page.route(ICON_BASE + '**', serve_icon)
                     page.set_content(html)
+                    page.locator('.official-icon').evaluate_all("els => els.forEach(el => el.loading = 'eager')")
+                    page.wait_for_function("document.querySelectorAll('.icon-frame.has-official').length === 4")
+                    page.wait_for_selector('[data-id="network-usage-monitor"] .official-icon', state='hidden')
+                    assert page.locator('[data-id="network-usage-monitor"] .app-icon').is_visible()
+                    assert page.locator('[data-id="other-test"] .app-icon').is_visible()
+                    for frame in page.locator('.icon-frame.has-official').all():
+                        assert frame.locator('.official-icon').is_visible()
+                        assert not frame.locator('.app-icon').is_visible()
+                        assert frame.evaluate("el => getComputedStyle(el).overflow === 'hidden'")
+                        assert frame.evaluate("el => getComputedStyle(el).borderRadius === '25%'")
+                        assert frame.locator('.official-icon').evaluate(
+                            "el => getComputedStyle(el).borderWidth === '0px' && "
+                            "el.getBoundingClientRect().width >= el.parentElement.clientWidth * 1.11")
+                        if width <= 480:
+                            assert frame.evaluate('el => el.clientWidth === el.parentElement.clientWidth')
+                            assert frame.evaluate('el => el.clientHeight === el.parentElement.clientHeight')
+                            assert frame.evaluate("el => getComputedStyle(el.parentElement).backgroundImage === 'none'")
                     page.wait_for_selector('.favorite:not([hidden])')
                     page.select_option('#language', lang)
                     page.evaluate('document.documentElement.dataset.theme = ' + repr(theme))
@@ -140,6 +246,8 @@ def main():
                         page.locator('#share').click()
                         assert page.locator('#share-dialog').is_visible()
                         page.locator('#close-share').click()
+                    if width in (393, 1440) and lang == 'ko' and theme == 'dark':
+                        verify_icon_pixels(page)
                     if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
                         page.evaluate('window.scrollTo(0,0)')
                         page.screenshot(path=str(args.screenshot))

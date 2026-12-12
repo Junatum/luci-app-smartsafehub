@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeState, selectApps, recordRecent, initLauncher} from '../../root/usr/lib/smartsafehub/launcher/launcher.mjs';
+import {normalizeState, selectApps, recordRecent, initLauncher, bindOfficialIcon} from '../../root/usr/lib/smartsafehub/launcher/launcher.mjs';
 const apps=[{id:'retro-arcade',name:'Retro Arcade',description:'Classic games',category:'entertainment',index:0},{id:'image-studio',name:'Image Studio',description:'Edit photos',category:'utilities',index:1},{id:'sudoku',name:'Sudoku',description:'Number puzzle',category:'entertainment',index:2}];
 const ids=apps.map(a=>a.id);
 const initial=()=>normalizeState(null,ids,'en');
@@ -129,15 +129,34 @@ test('launcher brand uses the original router Apps outline, not a custom four-sq
   assert.match(launcher[1],/stroke-linejoin="round"/);
 });
 
-test('official Hub icons fill the card art and restore the fallback tile on load failure',()=>{
+test('official Hub icons use a clipped tile with no mobile padding or extra border',()=>{
   const css=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/style.css',import.meta.url),'utf8');
-  const launcher=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/launcher.mjs',import.meta.url),'utf8');
   const cgi=readFileSync(new URL('../../root/www/cgi-bin/smartsafehub-app-launcher',import.meta.url),'utf8');
-  assert.match(css,/\.art\.has-official \.app-icon\{[^}]*opacity:0[^}]*border-color:transparent/);
-  assert.match(css,/\.official-icon\{[^}]*object-fit:cover/);
-  assert.match(launcher,/const art=img\.closest\('\.art'\);const hide=\(\)=>\{img\.hidden=true;art\?\.classList\.remove\('has-official'\);\};/);
-  assert.match(cgi,/official_icon=\n  art_class='art'/);
-  assert.match(cgi,/art_class='art has-official'/);
-  assert.match(cgi,/printf '<article class="app-card %s"[\s\S]*<div class="%s"><span class="app-icon"/);
+  assert.match(css,/\.icon-frame\{[^}]*border-radius:25%[^}]*overflow:hidden/);
+  assert.match(css,/\.official-icon\{[^}]*object-fit:cover[^}]*border:0[^}]*transform:scale\(1\.12\)/);
+  assert.match(css,/\.icon-frame\.has-official \.app-icon\{visibility:hidden\}/);
+  assert.match(css,/\.art\{height:64px;width:64px;background:none/);
+  assert.match(cgi,/<div class="art"><div class="icon-frame"><span class="app-icon"/);
   assert.match(cgi,/\[ -z "\$official_icon" \] \|\| printf '<img class="official-icon"/);
+});
+
+test('official icon switches only after success and restores fallback on error',()=>{
+  const image=(complete,naturalWidth)=>{
+    const classes=new Set(), listeners={};
+    const img={complete,naturalWidth,hidden:false,closest:()=>({classList:{
+      add:k=>classes.add(k),remove:k=>classes.delete(k)}}),addEventListener:(k,v)=>listeners[k]=v};
+    bindOfficialIcon(img);
+    return {img,classes,listeners};
+  };
+  const pending=image(false,0);
+  assert.equal(pending.classes.has('has-official'),false);
+  pending.img.naturalWidth=512;pending.listeners.load();
+  assert.equal(pending.classes.has('has-official'),true);
+  pending.listeners.error();
+  assert.equal(pending.classes.has('has-official'),false);
+  assert.equal(pending.img.hidden,true);
+  assert.equal(image(true,512).classes.has('has-official'),true);
+  const broken=image(true,0);
+  assert.equal(broken.classes.has('has-official'),false);
+  assert.equal(broken.img.hidden,true);
 });

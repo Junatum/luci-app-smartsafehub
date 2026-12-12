@@ -110,18 +110,16 @@ else
   # corrupted display snapshot bypasses the manager's URL validation.
   prefix='https://www.smartsafehub.com/media/app-icons/'
   official_icon=
-  art_class='art'
   case "$icon" in
    "$prefix"*.png)
     key="${icon#"$prefix"}"; key="${key%.png}"
     case "$key" in ''|*[!a-f0-9]*) ;; *)
      if [ "${#key}" -eq 32 ]; then
       official_icon="$icon"
-      art_class='art has-official'
      fi;;
     esac;;
   esac
-  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s"%s rel="noopener noreferrer"><div class="%s"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path" "$target" "$art_class"
+  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s"%s rel="noopener noreferrer"><div class="art"><div class="icon-frame"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path" "$target"
   # Inline, local graphical fallbacks (not letters or remote assets).
   case "$slug:$category" in
    merge-it:*) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="5" y="5" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="26" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="5" width="17" height="17" rx="5" fill="currentColor"/><rect x="5" y="26" width="17" height="17" rx="5" fill="currentColor"/><path d="M10 34h7m-3.5-3.5v7M31 13.5h7m-3.5-3.5v7" stroke="#ad653d" stroke-width="2" stroke-linecap="round"/></svg>';;
@@ -140,7 +138,7 @@ else
   case "$category" in entertainment) category_label='게임';; utilities) category_label='유용한 도구';; network) category_label='네트워크';; security) category_label='보안';; smart_home) category_label='스마트홈';; *) category_label='기타';; esac
   admin_badge=''
   [ "$kind" != admin ] || admin_badge='<span class="admin-label" data-i18n="adminRequired">관리자 전용</span>'
-  printf '</div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status" data-i18n="%s">%s</span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
+  printf '</div></div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status" data-i18n="%s">%s</span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
  done
 fi
 cat "$assets/page-end.html"
