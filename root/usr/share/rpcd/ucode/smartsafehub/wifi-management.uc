@@ -15,7 +15,8 @@ import {
 	wifi_is_managed_section,
 	wifi_security,
 	wifi_security_requires_key,
-	wifi_summary_payload
+	wifi_summary_payload,
+	wifi_regulatory_summary
 } from './wifi.uc';
 
 const WIFI_UPDATE_LOCK = '/tmp/smartsafehub/wifi-update.lock';
@@ -310,3 +311,45 @@ export function update_wifi(request) {
 	}
 	return result;
 };
+
+// Explicit administrator action only; ordinary Wi-Fi reads never mutate UCI.
+function apply_regulatory_restore() {
+	const ctx = new_uci_cursor();
+	if (!ctx)
+		return failure('WIFI_CONFIG_READ_FAILED', 'Wi-Fi 설정을 읽지 못했습니다.');
+	const policy = wifi_regulatory_summary(ctx);
+	if (policy.status == 'unverified')
+		return failure('WIFI_REGULATORY_UNKNOWN', '권장 무선 설정을 확인하지 못했습니다.');
+	if (policy.status != 'config_mismatch')
+		return success({ changed: false, reloaded: false });
+	let radios = [];
+	ctx.foreach('wireless', 'wifi-device', function(section) {
+		if (section.country != policy.country)
+			push(radios, { name: section['.name'], txpower: section.txpower });
+	});
+	for (let radio in radios) {
+		if (!ctx.set('wireless', radio.name, 'country', policy.country) ||
+			!ctx.set('wireless', radio.name, 'channel', 'auto') ||
+			(radio.txpower != null && !ctx.delete('wireless', radio.name, 'txpower')))
+			return failure('WIFI_CONFIG_COMMIT_FAILED', '권장 무선 설정을 저장하지 못했습니다.');
+	}
+	if (!ctx.commit('wireless'))
+		return failure('WIFI_CONFIG_COMMIT_FAILED', '권장 무선 설정을 저장하지 못했습니다.');
+	if (!run_command(['/sbin/wifi', 'reload'], 20000)) {
+		// Do not reapply a known mismatched country after a failed reload.
+		return failure('WIFI_RUNTIME_APPLY_FAILED', '권장 설정은 저장했지만 Wi-Fi를 다시 시작하지 못했습니다. 유선 연결에서 재부팅한 뒤 확인해 주세요.');
+	}
+	return success({ changed: true, reloaded: true });
+}
+
+export function restore_wifi_regulatory(request) {
+	if (request?.args?.confirm != 'RESTORE')
+		return failure('WIFI_CONFIRM_REQUIRED', '권장 설정 복원을 확인해 주세요.');
+	if (!acquire_wifi_update_lock())
+		return failure('WIFI_UPDATE_RUNNING', '다른 Wi-Fi 설정 변경이 진행 중입니다. 잠시 후 다시 시도해 주세요.');
+	let result;
+	try { result = apply_regulatory_restore(); }
+	catch (e) { result = failure('WIFI_UPDATE_FAILED', '권장 무선 설정 복원에 실패했습니다.'); }
+	release_wifi_update_lock();
+	return result;
+}
