@@ -11,6 +11,11 @@ boot_hook_add() { [ "$1:$2" = preinit_main:sshstorage_preinit ]; }
 . "$ROOT/root/lib/preinit/79_smartsafehub_storage"
 . "$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh"
 
+sshstorage_channel_supported beta || fail beta_channel
+sshstorage_channel_supported stable || fail stable_channel
+reject sshstorage_channel_supported ""
+reject sshstorage_channel_supported production
+
 mkdir -p "$TMP/oem/etc/econf" "$TMP/oem/otf"
 printf 'opaque OEM data\n' > "$TMP/oem/etc/econf/test"
 sshstorage_oem_layout "$TMP/oem" || fail oem_layout

@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SMARTSAFEHUB_FIRSTBOOT_STORAGE_CONTRACT=1
-# Beta-only, ROM-approved pilot. Never infer first install from volume size alone.
+# SMARTSAFEHUB_FIRSTBOOT_STABLE_CONTRACT=1
+# ROM-enabled AX3000SM storage preparation. Never infer first install from volume size alone.
 # OEM layout is deliberately narrow; unknown files and all OpenWrt overlays win.
 sshstorage_log() { echo "SmartSafeHub firstboot storage: $*"; }
 
@@ -135,6 +136,10 @@ sshstorage_expand() (
     sshstorage_log "READY overlay_lebs=$target"
 )
 
+sshstorage_channel_supported() {
+    case "$1" in beta|stable) return 0 ;; *) return 1 ;; esac
+}
+
 sshstorage_preinit() (
     [ "${pi_preinit_no_failsafe:-}" != y ] || exit 0
     case "${FAILSAFE:-}" in ''|false|0) ;; *) exit 0 ;; esac
@@ -143,7 +148,7 @@ sshstorage_preinit() (
     . /usr/lib/smartsafehub/recovery-pilot.sh
     . /usr/lib/smartsafehub/recovery-prepare.sh
     sshrec_restore_gate '' && sshrec_mount_safe || exit 0
-    [ "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.channel' 2>/dev/null)" = beta ] &&
+    sshstorage_channel_supported "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.channel' 2>/dev/null)" &&
         [ "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.device_code' 2>/dev/null)" = iptime-ax3000sm ] || exit 0
     sshstorage_expand
 )
