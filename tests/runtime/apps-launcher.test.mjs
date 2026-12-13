@@ -174,3 +174,15 @@ test('theme toggle uses the router console SVG outlines',()=>{
     assert.match(launcher[1],/aria-hidden="true"/);
   }
 });
+
+
+test('discovery view, category, install status and search intersect independently',()=>{
+  const catalog=[{...apps[0],status:'installed'},{...apps[1],status:'uninstalled'},
+    {...apps[2],status:'unavailable'}];
+  const state=normalizeState({favorites:['retro-arcade','image-studio'],recent:['retro-arcade']},ids,'en');
+  assert.deepEqual(selectApps(catalog,state,'favorite','','uninstalled','utilities').map(a=>a.id),['image-studio']);
+  assert.deepEqual(selectApps(catalog,state,'favorite','','installed','utilities'),[]);
+  assert.deepEqual(selectApps(catalog,state,'recent','classic','installed','entertainment').map(a=>a.id),['retro-arcade']);
+  assert.deepEqual(selectApps(catalog,state,'all','','installed','entertainment').map(a=>a.id),['retro-arcade','sudoku']);
+  assert.deepEqual(selectApps(catalog,state,'all','edit','all','entertainment'),[]);
+});

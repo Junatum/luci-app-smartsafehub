@@ -274,11 +274,13 @@ def main():
                         assert page.locator('.hero').bounding_box()['height'] <= 125
                         assert page.locator('.app-card').first.bounding_box()['y'] < 540, (width, lang, theme)
                         for selector in ('#language', '#theme', '#share', '#sort', '.favorite',
-                                         '[data-status-filter]', '[data-filter]:visible'):
+                                         '#open-filter', '[data-view]'):
                             for element in page.locator(selector).all():
                                 assert element.bounding_box()['height'] >= 44, (width, lang, selector)
                         assert page.locator('#search').evaluate("el => getComputedStyle(el).fontSize") == '16px'
-                        assert page.locator('#filters').evaluate('el => el.scrollWidth > el.clientWidth')
+                        assert page.locator('#browse-tabs').evaluate('el => el.scrollWidth <= el.clientWidth')
+                        assert page.locator('.sort-symbol').is_visible()
+                        assert not page.locator('.filter-label').is_visible()
                         assert page.locator('.app-card').first.bounding_box()['width'] >= width - 28
                         assert page.locator('.app-name').evaluate_all(
                             'els => els.every(el => el.scrollWidth <= el.clientWidth + 1)')
@@ -301,22 +303,63 @@ def main():
                     if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
                         page.evaluate('window.scrollTo(0,0)')
                         page.screenshot(path=str(args.screenshot))
-                    if (width, lang, theme) == (393, 'ko', 'dark'):
-                        page.locator('[data-status-filter="installed"]').click()
-                        assert page.locator('.app-card:visible').count() == 4  # includes needs-attention app
-                        page.locator('[data-status-filter="uninstalled"]').click()
-                        assert page.locator('.app-card:visible').count() == 3
-                        page.locator('[data-status-filter="all"]').click()
-                        page.locator('[data-filter="network"]').click()
+                    page.locator('#open-filter').click()
+                    panel = page.locator('#filter-dialog')
+                    assert panel.is_visible()
+                    bounds = panel.bounding_box()
+                    assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= width + 1
+                    assert bounds['y'] >= 0 and bounds['y'] + bounds['height'] <= page.viewport_size['height'] + 1
+                    assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+                    if width <= 480:
+                        assert abs(bounds['width'] - width) <= 1
+                        assert abs(bounds['y'] + bounds['height'] - page.viewport_size['height']) <= 1
+                    if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
+                        page.screenshot(path=str(args.screenshot.with_name(args.screenshot.stem + '-filter.png')))
+                    page.locator('[data-status-filter="uninstalled"]').check()
+                    page.locator('#close-filter').click()
+                    assert page.locator('.app-card:visible').count() == 7
+                    assert page.locator('#filter-count').is_hidden()
+                    if width in (393, 1440) and lang == 'ko' and theme == 'dark':
+                        page.locator('[data-view="mine"]').click()
+                        assert page.locator('.app-card:visible').count() == 4
+                        page.locator('#open-filter').click()
+                        assert page.locator('[data-status-filter="uninstalled"]').is_disabled()
+                        assert page.locator('[data-status-filter="installed"]').is_checked()
+                        page.locator('#close-filter').click()
+                        page.locator('[data-view="all"]').click()
+                        page.locator('#open-filter').click()
+                        page.locator('[data-status-filter="uninstalled"]').check()
+                        page.locator('[data-category-filter="utilities"]').check()
+                        page.locator('#apply-filter').click()
                         assert page.locator('.app-card:visible').count() == 1
-                        page.locator('[data-filter="all"]').click()
+                        assert page.locator('[data-id="image-studio"]').is_visible()
+                        assert page.locator('#filter-count').text_content() == '2'
+                        assert page.locator('#active-filters').is_visible()
+                        assert page.locator('#install-hint').is_visible()
+                        page.locator('#open-filter').click()
+                        page.locator('#reset-filter').click()
+                        page.keyboard.press('Escape')
+                        assert page.locator('#filter-count').text_content() == '2'
+                        page.locator('#clear-filters').click()
+                        assert page.locator('.app-card:visible').count() == 7
                         page.locator('#search').fill('ArcDrop')
                         assert page.locator('.app-card:visible').count() == 1
                         page.locator('#search').fill('')
                         page.locator('.favorite').first.click()
-                        page.locator('[data-filter="favorite"]').click()
+                        page.locator('[data-view="favorite"]').click()
                         assert page.locator('.app-card:visible').count() == 1
-                        page.locator('[data-filter="all"]').click()
+                        page.locator('[data-view="recent"]').click()
+                        assert page.locator('.app-card:visible').count() == 0
+                        page.locator('#reset').click()
+                        # Record a launch without navigating away from the fixture.
+                        link = page.locator('[data-id="arcdrop"] .app')
+                        link.evaluate("el => el.addEventListener('click', e => e.preventDefault(), {once:true})")
+                        link.click()
+                        page.locator('[data-view="recent"]').click()
+                        assert page.locator('.app-card:visible').count() == 1
+                        assert page.locator('[data-id="arcdrop"]').is_visible()
+                        page.locator('[data-view="all"]').click()
+                        assert page.locator('.app-card:visible').count() == 7
                         page.locator('#share').click()
                         assert page.locator('#share-dialog').is_visible()
                         page.locator('#close-share').click()
