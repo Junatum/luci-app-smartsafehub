@@ -149,6 +149,55 @@ cat "$ROWS"''',
     return html
 
 
+def verify_status_and_theme(page, lang, theme):
+    expected = {
+        'installed': ('설치됨', 'Installed', 'インストール済み'),
+        'uninstalled': ('미설치', 'Not installed', '未インストール'),
+        'unavailable': ('확인 필요', 'Needs attention', '要確認'),
+    }
+    language_index = ('ko', 'en', 'ja').index(lang)
+    for status, labels in expected.items():
+        for card in page.locator(f'.app-card[data-status="{status}"]').all():
+            badge = card.locator('.app-status')
+            assert badge.locator('span[data-i18n]').text_content() == labels[language_index]
+            assert badge.locator('svg').is_visible()
+            assert badge.evaluate("el => getComputedStyle(el).fontSize === '12px'")
+            assert badge.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    colors = page.evaluate("""() => {
+        const styles = el => {
+            const {color, backgroundColor} = getComputedStyle(el);
+            return {color, backgroundColor};
+        };
+        return ['installed', 'uninstalled', 'unavailable'].map(status => {
+            const card = document.querySelector(`[data-status="${status}"]`);
+            return {badge: styles(card.querySelector('.app-status')), launch: styles(card.querySelector('.launch'))};
+        });
+    }""")
+
+    def luminance(rgb):
+        values = [int(value) / 255 for value in rgb.removeprefix('rgb(').removesuffix(')').split(',')]
+        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
+        return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+
+    for item in colors:
+        for style in item.values():
+            hi, lo = sorted((luminance(style['color']), luminance(style['backgroundColor'])), reverse=True)
+            assert (hi + .05) / (lo + .05) >= 4.5, style
+    assert len({item['badge']['backgroundColor'] for item in colors}) == 3
+    assert colors[0]['launch']['backgroundColor'] != colors[1]['launch']['backgroundColor']
+    assert colors[0]['launch']['color'] == 'rgb(255, 255, 255)'
+    page.evaluate('delete document.documentElement.dataset.theme')
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'dark')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'light')
+    assert page.locator('#theme svg:visible').bounding_box()['width'] == 22
+    page.locator('#theme').click()
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'light')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'dark')
+    page.locator('#theme').click()
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'dark')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'light')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
@@ -197,6 +246,7 @@ def main():
                     page.evaluate('document.documentElement.dataset.theme = ' + repr(theme))
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, lang, theme)
                     assert page.locator('.app-card:visible').count() == 7
+                    verify_status_and_theme(page, lang, theme)
                     assert page.locator('#language-flag').text_content() == {
                         'ko': '🇰🇷', 'en': '🇺🇸', 'ja': '🇯🇵'}[lang]
                     assert page.locator('#share').get_attribute('aria-label') == {

@@ -47,7 +47,7 @@ export function initLauncher(doc=document) {
   state.recent=state.recent.filter(id=>cards.some(a=>a.id===id&&a.status==='installed'));
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{/* browsing/storage restrictions must not prevent app launch */}};
   const t=()=>translations[state.language];
-  function applyTheme(){if(state.theme) doc.documentElement.dataset.theme=state.theme;else delete doc.documentElement.dataset.theme;get('theme').querySelector('span').textContent=(state.theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'☀︎':'☾';}
+  function applyTheme(){if(state.theme) doc.documentElement.dataset.theme=state.theme;else delete doc.documentElement.dataset.theme;}
   function render(){
     const matched=selectApps(cards,state,filter,get('search').value,statusFilter),visible=new Set(matched.map(a=>a.id));
     for (const app of cards){app.el.hidden=!visible.has(app.id);const button=app.el.querySelector('.favorite');const active=state.favorites.includes(app.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label',`${app.name}: ${active?t().removeFavorite:t().addFavorite}`);button.querySelector('span').textContent=active?'★':'☆';}
