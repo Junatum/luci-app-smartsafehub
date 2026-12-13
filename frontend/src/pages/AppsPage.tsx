@@ -90,31 +90,35 @@ function OperationIndicator({ action }: { action: AppAction }) {
 }
 
 const APPS_LAUNCHER_URL = 'http://apps.smartsafehub.com/';
+const DEMO_LAUNCHER_QR_TEXT = 'SmartSafeHub Apps Launcher demo';
 
-function AppsLauncherCard() {
+function AppsLauncherCard({ demo, onDemoAction }: { demo: boolean; onDemoAction: AppsPageProps['onDemoAction'] }) {
   const [showQr, setShowQr] = useState(false);
-  const matrix = useMemo(() => showQr ? createQrMatrix(APPS_LAUNCHER_URL) : [], [showQr]);
+  const matrix = useMemo(() => showQr ? createQrMatrix(demo ? DEMO_LAUNCHER_QR_TEXT : APPS_LAUNCHER_URL) : [], [showQr, demo]);
   const size = matrix.length + 8;
   return <section aria-label="내 앱 실행하기" class="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <h3 class="m-0 text-base font-black text-slate-950">내 앱 실행하기</h3>
         <p class="mt-1 mb-0 text-sm text-slate-600">SmartSafeHub Wi-Fi에 연결하고 아래 주소에 접속하세요.</p>
-        <a class="mt-2 inline-block break-all text-sm font-bold text-teal-700 underline" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer">apps.smartsafehub.com</a>
+        {demo ? <button type="button" class="mt-2 inline-block break-all text-sm font-bold text-teal-700 underline" onClick={onDemoAction}>apps.smartsafehub.com</button>
+          : <a class="mt-2 inline-block break-all text-sm font-bold text-teal-700 underline" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer">apps.smartsafehub.com</a>}
       </div>
       <div class="flex flex-wrap gap-2">
-        <a class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>
+        {demo ? <button type="button" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-bold text-white hover:bg-teal-800" onClick={onDemoAction}><AppsIcon class="size-4" />내 앱 열기</button>
+          : <a class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>}
         <button type="button" aria-expanded={showQr} aria-controls="apps-launcher-qr" onClick={() => setShowQr(value => !value)} class="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700"><QrCodeIcon class="size-4" />{showQr ? 'QR 코드 닫기' : 'QR 코드'}</button>
       </div>
     </div>
     {showQr ? <div id="apps-launcher-qr" class="mt-4 flex flex-col items-center gap-2 rounded-xl border border-slate-200 p-4 sm:items-start">
-      <svg class="h-auto w-44 max-w-full rounded bg-white" role="img" aria-label="SmartSafeHub Apps 접속 QR 코드" viewBox={`0 0 ${size} ${size}`} shape-rendering="crispEdges">
+      <svg class="h-auto w-44 max-w-full rounded bg-white" role="img" aria-label={demo ? "Apps Launcher 데모 QR 코드" : "SmartSafeHub Apps 접속 QR 코드"} viewBox={`0 0 ${size} ${size}`} shape-rendering="crispEdges">
         <rect width={size} height={size} fill="white" />
         {matrix.map((row, y) => row.map((dark, x) => dark ? <rect key={`${x}-${y}`} x={x + 4} y={y + 4} width="1" height="1" fill="black" /> : null))}
       </svg>
-      <p class="m-0 text-xs text-slate-600">스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요.</p>
+      <p class="m-0 text-xs text-slate-600">{demo ? "체험용 QR 코드입니다. 스캔해도 실제 공유기에 연결되지 않습니다." : "스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요."}</p>
     </div> : null}
-    <p class="mt-3 mb-0 text-xs text-slate-500">주소로 접속할 수 없나요? <a class="font-bold underline" href="/cgi-bin/smartsafehub-app-launcher" target="_blank" rel="noopener noreferrer">현재 공유기에서 열기</a></p>
+    {demo ? <p class="mt-3 mb-0 text-xs text-slate-500">체험 모드에서는 실제 공유기에 연결하지 않습니다.</p>
+      : <p class="mt-3 mb-0 text-xs text-slate-500">주소로 접속할 수 없나요? <a class="font-bold underline" href="/cgi-bin/smartsafehub-app-launcher" target="_blank" rel="noopener noreferrer">현재 공유기에서 열기</a></p>}
   </section>;
 }
 
@@ -332,7 +336,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
           title="Apps"
           description="SmartSafeHub에서 직접 검증한 앱으로 공유기의 기능을 확장하세요."
         />
-        {!demo ? <AppsLauncherCard /> : null}
+        <AppsLauncherCard demo={demo} onDemoAction={onDemoAction} />
         <div class="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]">
           <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-3">

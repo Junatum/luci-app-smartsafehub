@@ -321,7 +321,7 @@ export const demoUpdates: SoftwareUpdateStatus = {
 
 export const demoFirmware: FirmwareStatus = {
   phase: 'idle', source: null, lastCheckAt: now - hour, lastPrepareAt: null, lastError: null, prepared: null,
-  current: { deviceCode: 'iptime-ax3000sm', boardName: 'iptime,ax3000sm', buildId: 'demo', releaseVersion: '1.0.2', openwrtVersion: '25.12', metadataAvailable: true },
+  current: { deviceCode: 'iptime-ax3000sm', boardName: 'iptime,ax3000sm', buildId: 'demo', releaseVersion: '1.2.0', openwrtVersion: '25.12', metadataAvailable: true },
   updateAvailable: false, release: null,
   settings: { channel: 'stable', apiBaseUrl: 'https://www.smartsafehub.com', checkIntervalSeconds: 21600, autoInstall: false },
 };
