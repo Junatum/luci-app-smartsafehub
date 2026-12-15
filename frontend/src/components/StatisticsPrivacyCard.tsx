@@ -8,10 +8,11 @@ import { DatabaseIcon, DevicesIcon, GlobeIcon, ShieldIcon, SettingsIcon } from '
 const cardClass = 'mb-5 min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6';
 const buttonClass = 'rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50';
 
-export function StatisticsPrivacySummary({ data, onOpen, disabled }: {
+export function StatisticsPrivacySummary({ data, onOpen, disabled, compact = false }: {
   data: SafeShieldStatistics;
   onOpen: () => void;
   disabled: boolean;
+  compact?: boolean;
 }) {
   const draft = statisticsPrivacyDraft(data);
   const supported = supportsStatisticsPrivacy(data);
@@ -19,23 +20,23 @@ export function StatisticsPrivacySummary({ data, onOpen, disabled }: {
     : draft.cloud && data.cloudSyncStatus === 'pending' ? '서버 확인 중'
       : draft.cloud ? '사용 중' : '사용 안 함';
   return (
-    <section aria-label="보호 통계 설정" class={cardClass}>
+    <section aria-label="보호 통계 설정" class={compact ? 'mt-4 min-w-0 border-t border-slate-200 pt-4' : cardClass}>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><SettingsIcon class="size-5" /></span>
-          <div><h2 class="m-0 text-base font-black text-slate-950">보호 통계 설정</h2>
+          <div>{compact ? <h3 class="m-0 text-sm font-black text-slate-950">보호 통계 설정</h3> : <h2 class="m-0 text-base font-black text-slate-950">보호 통계 설정</h2>}
             <p class="mt-1 mb-0 text-xs text-slate-600">통계 수집 및 개인정보 보호</p></div>
         </div>
         <button type="button" class={buttonClass} disabled={disabled || !supported} onClick={onOpen}>설정 변경</button>
       </div>
       {!supported ? <p role="status" class="mt-3 mb-0 text-sm text-amber-700">개인정보 안내를 지원하는 최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.</p> : <>
-        <dl class="mt-4 mb-0 grid gap-2 sm:grid-cols-3">
+        <dl class={compact ? 'mt-3 mb-0 grid gap-1.5' : 'mt-4 mb-0 grid gap-2 sm:grid-cols-3'}>
           {[
             ['네트워크 보호 통계', draft.local ? '사용 중' : '사용 안 함'],
             ['클라우드 보호 통계', cloudStatus],
             ['클라우드 기기 이름', draft.names ? '사용 중' : '사용 안 함'],
-          ].map(([label, value]) => <div key={label} class="rounded-xl bg-slate-50 px-3 py-2">
-            <dt class="text-xs text-slate-600">{label}</dt><dd class={`mt-1 ml-0 text-sm font-bold ${value === '사용 중' ? 'text-teal-700' : 'text-slate-700'}`}>{value}</dd>
+          ].map(([label, value]) => <div key={label} class={compact ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-slate-50 px-3 py-2' : 'rounded-xl bg-slate-50 px-3 py-2'}>
+            <dt class="text-xs text-slate-600">{label}</dt><dd class={`${compact ? 'm-0 text-xs' : 'mt-1 ml-0 text-sm'} font-bold ${value === '사용 중' ? 'text-teal-700' : 'text-slate-700'}`}>{value}</dd>
           </div>)}
         </dl>
         <p class="mt-3 mb-0 text-xs text-slate-600">{needsStatisticsConsent(data) ? '개인정보 안내를 확인하고 원하는 기능을 선택해 주세요.' : `동의 문안 v${data.consentVersion} · 언제든지 설정을 변경하거나 철회할 수 있습니다.`}</p>
@@ -114,7 +115,6 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
 
   if (!supportsStatisticsPrivacy(data)) return <StatisticsPrivacySummary data={data} onOpen={() => undefined} disabled />;
 
-  const macs = [...new Set([...data.devices.filter(d => d.identified && /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(d.mac)).map(d => d.mac.toLowerCase()), ...clients])];
   return (
     <section aria-label="네트워크 보호 통계 개인정보 설정" class={cardClass} aria-busy={busy}>
       <div class="flex items-start gap-3">
@@ -131,27 +131,16 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
         <PrivacyOption icon={<DatabaseIcon class="size-5" />} title="네트워크 보호 통계"
           benefit="어떤 기기에서 얼마나 많은 DNS 요청이 차단되었는지 확인하세요."
           notice="DNS 요청·차단 건수, 기기 이름, MAC·IP 주소 및 DHCP 식별정보를 약 60초마다 수집해 공유기 내부에 최대 7일 보관합니다. 끄면 로컬 통계가 삭제됩니다."
-          checked={local} onChange={value => setDraft(old => value ? { ...old, local: true } : { local: false, cloud: false, names: false, clients: [] })} />
+          checked={local} onChange={value => setDraft(old => value ? { ...old, local: true } : { ...old, local: false, cloud: false, names: false })} />
         <PrivacyOption icon={<GlobeIcon class="size-5" />} title="어디서나 보호 현황 확인"
           benefit="외출 중에도 클라우드 콘솔에서 우리 집의 보호 현황을 확인하세요."
           notice="공유기 전체의 시간대별 DNS 요청·차단 건수와 생성 시각, 선택 기기의 임의 ID와 시간대별 집계를 약 30분마다 서버로 전송합니다. 계정·등록 공유기와 연결되며 서버는 접속 IP도 처리합니다. Free 7일 / Pro 30일 보관. 최초 동의 시 등록 및 서버 연결이 필요합니다."
-          checked={cloud} disabled={!local} onChange={value => setDraft(old => value ? { ...old, cloud: true } : { ...old, cloud: false, names: false, clients: [] })} />
+          checked={cloud} disabled={!local} onChange={value => setDraft(old => value ? { ...old, cloud: true } : { ...old, cloud: false, names: false })} />
         <PrivacyOption icon={<DevicesIcon class="size-5" />} title="클라우드에 기기 이름 표시"
           benefit="iPhone, MacBook 등 자동으로 확인된 이름으로 기기를 쉽게 구분하세요."
           notice="선택 기기의 실제 호스트명을 클라우드 통계와 함께 전송하고 같은 보관기간을 적용합니다. 이름에 개인정보가 포함될 수 있으며 IP·MAC 주소 형태의 이름은 전송하지 않습니다. 이름 표시를 끄면 서버 반영 후 기존 이름이 정리됩니다."
           checked={names} disabled={!local || !cloud} onChange={value => setDraft(old => ({ ...old, names: value }))} />
-        {local && cloud && <div class="rounded-xl border border-slate-200 p-3 text-sm">
-          <div class="flex flex-wrap items-center justify-between gap-2"><strong>클라우드에서 확인할 기기 (선택)</strong><span class="text-xs text-slate-600">{clients.length}대 선택</span></div>
-          <p class="mt-1 text-xs leading-5 text-slate-600">본인의 기기 또는 해당 이용자의 동의 등 적법한 처리 근거가 확보된 기기만 선택하세요. 가족·방문자 및 신규 기기는 자동 선택되지 않습니다. 선택하지 않은 기기는 전체 집계에만 포함됩니다.</p>
-          <div class="max-h-64 overflow-y-auto">{macs.map(mac => {
-            const device = data.devices.find(d => d.mac.toLowerCase() === mac);
-            return <label key={mac} class="flex min-w-0 items-center gap-2 py-2">
-              <input type="checkbox" checked={clients.includes(mac)} disabled={!clients.includes(mac) && clients.length >= 128} onChange={e => { const checked = e.currentTarget.checked; setDraft(old => ({ ...old, clients: checked ? [...old.clients, mac] : old.clients.filter(v => v !== mac) })); }} />
-              <span class="min-w-0 break-all">{device?.hostname || device?.ip || '최근 미확인 기기'} <small class="text-slate-500">{mac}</small></span>
-            </label>;
-          })}</div>
-          {!macs.length && <p class="mb-0 text-xs text-slate-600">먼저 로컬 통계를 저장한 후 기기가 수집되면 다시 설정에서 선택할 수 있습니다.</p>}
-        </div>}
+        {local && cloud && <p class="m-0 text-xs leading-5 text-slate-600">클라우드에서 확인할 기기는 설정 저장 후 연결된 기기 메뉴에서 선택할 수 있습니다. 선택하지 않은 기기는 전체 집계에만 포함됩니다.{clients.length > 0 ? ` 기존 허용 기기 ${clients.length}대는 유지됩니다.` : ''}</p>}
       </fieldset>
       <div class="mt-4 rounded-xl bg-teal-50 p-3 text-sm leading-6 text-slate-700">
         <p class="m-0 font-bold text-teal-700">필요한 정보만 전송합니다.</p>
@@ -166,7 +155,7 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
       <p class="mt-3 mb-0 text-xs text-slate-600">선택한 설정을 저장하면 선택한 항목의 개인정보 수집 및 이용에 동의합니다. 사용하지 않기를 선택하면 모든 통계 수집·전송이 중단됩니다.</p>
       <div class="mt-4 grid gap-2 sm:flex sm:flex-wrap">
         <button class={buttonClass} type="button" disabled={busy || disabled} onClick={() => void save(false, false)}>사용하지 않기</button>
-        <button class="rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" type="button" disabled={busy || disabled} onClick={() => void save(local, cloud, names, clients)}>{busy ? '저장하는 중…' : '선택한 설정 저장'}</button>
+        <button class="rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" type="button" disabled={busy || disabled} onClick={() => void save(local, cloud, names, local && cloud ? clients : [])}>{busy ? '저장하는 중…' : '선택한 설정 저장'}</button>
         {onClose && <button class={buttonClass} type="button" disabled={busy} onClick={onClose}>취소</button>}
       </div>
       <p class="mt-3 mb-0 text-xs text-slate-600">SafeShield에서 언제든지 설정을 변경할 수 있습니다. · 동의 문안 v{data.privacyPolicyVersion}</p>

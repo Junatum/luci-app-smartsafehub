@@ -145,13 +145,15 @@ export function SafeShieldStatisticsPanel({
   if (!data.enabled || !data.available) {
     return <>
       <SectionHeading eyebrow="Activity" title="최근 24시간 보호 활동" description="개별 DNS 질의 도메인은 저장하지 않고 요청·차단 건수와 기기별 통계를 공유기 내부에 집계합니다." />
-      <section class="rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm sm:p-6">
-        <span class="mx-auto grid size-12 place-items-center rounded-full bg-teal-50 text-teal-700"><DatabaseIcon class="size-6" /></span>
-        <p class="mt-3 text-sm font-bold text-slate-950">{data.enabled ? '보호 통계를 집계하고 있습니다.' : 'SafeShield의 보호 활동을 확인해 보세요.'}</p>
-        <p class="text-sm text-slate-600">{data.enabled ? '첫 통계가 수집되면 차단 현황을 확인할 수 있습니다.' : '통계를 사용하면 차단 건수, 차단율과 기기별 보호 현황을 확인할 수 있습니다.'}</p>
-        <button type="button" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50"
+      <section class="flex flex-col items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-8 text-center shadow-sm sm:px-6 sm:py-10">
+        <span class="grid size-12 place-items-center rounded-full bg-teal-50 text-teal-700"><DatabaseIcon class="size-6" /></span>
+        <div class="flex max-w-lg flex-col gap-2">
+          <p class="m-0 text-base font-black text-slate-950">{data.enabled ? '보호 통계를 집계하고 있습니다.' : 'SafeShield의 보호 활동을 확인해 보세요.'}</p>
+          <p class="m-0 text-sm leading-6 text-slate-600">{data.enabled ? '첫 통계가 수집되면 차단 현황을 확인할 수 있습니다.' : '통계를 사용하면 차단 건수, 차단율과 기기별 보호 현황을 확인할 수 있습니다.'}</p>
+        </div>
+        <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50"
           disabled={action !== null || error !== null || !supportsStatisticsPrivacy(data)} onClick={onOpenPrivacy}>보호 통계 설정하기</button>
-        {!supportsStatisticsPrivacy(data) && <p class="text-xs text-amber-700">최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.</p>}
+        {!supportsStatisticsPrivacy(data) && <p class="m-0 text-xs leading-5 text-amber-700">최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.</p>}
       </section>
     </>;
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { needsStatisticsConsent, statisticsPrivacyDraft, supportsStatisticsPrivacy, STATISTICS_DISCLOSURE_VERSION } from '../../frontend/src/utils/statisticsPrivacy.ts';
+import { needsStatisticsConsent, statisticsPrivacyDraft, supportsStatisticsPrivacy, STATISTICS_DISCLOSURE_VERSION, canEditStatisticsClients, statisticsClientScopeKey, toggleStatisticsClient, MAX_STATISTICS_CLIENTS } from '../../frontend/src/utils/statisticsPrivacy.ts';
 
 const version = STATISTICS_DISCLOSURE_VERSION;
 const client = '00:11:22:33:44:55';
@@ -62,4 +62,41 @@ test('pending server synchronization does not demand repeated consent', () => {
   const pending = state({ consentVersion: version, enabled: true, cloudEnabled: true, cloudSyncStatus: 'pending' });
   assert.equal(needsStatisticsConsent(pending), false);
   assert.equal(statisticsPrivacyDraft(pending).cloud, true);
+});
+
+
+test('client grants can only be edited with current cloud consent', () => {
+  const active = state({ consentVersion: version, enabled: true, cloudEnabled: true, cloudSyncStatus: 'synced' });
+  assert.equal(canEditStatisticsClients(active), true);
+  assert.equal(canEditStatisticsClients({ ...active, cloudSyncStatus: 'pending' }), true);
+  assert.equal(canEditStatisticsClients({ ...active, cloudSyncStatus: 'reconsent' }), false);
+  assert.equal(canEditStatisticsClients({ ...active, cloudEnabled: false }), false);
+  assert.equal(canEditStatisticsClients({ ...active, consentVersion: version - 1 }), false);
+  assert.equal(canEditStatisticsClients({ ...active, privacyPolicyVersion: version + 1 }), false);
+});
+
+test('inventory selection preserves existing grants including absent clients', () => {
+  const original = [client];
+  const next = toggleStatisticsClient(original, 'AA:BB:CC:DD:EE:FF', true);
+  assert.deepEqual(next, [client, 'aa:bb:cc:dd:ee:ff']);
+  assert.deepEqual(original, [client]);
+  assert.deepEqual(toggleStatisticsClient(next, client, false), ['aa:bb:cc:dd:ee:ff']);
+  assert.deepEqual(toggleStatisticsClient(next, 'AA:BB:CC:DD:EE:FF', true), next);
+  assert.deepEqual(toggleStatisticsClient(next, '192.168.1.1', true), next);
+});
+
+test('grant capacity prevents additions without preventing withdrawals', () => {
+  const full = Array.from({ length: MAX_STATISTICS_CLIENTS }, (_, i) => `02:00:00:00:00:${i.toString(16).padStart(2, '0')}`);
+  assert.deepEqual(toggleStatisticsClient(full, client, true), full);
+  assert.equal(toggleStatisticsClient(full, full[0], false).length, MAX_STATISTICS_CLIENTS - 1);
+});
+
+test('scope comparison ignores order and polling transitions but detects consent or grant changes', () => {
+  const other = 'aa:bb:cc:dd:ee:ff';
+  const active = state({ consentVersion: version, enabled: true, cloudEnabled: true, cloudClients: [client, other], cloudSyncStatus: 'synced' });
+  const key = statisticsClientScopeKey(active);
+  assert.equal(statisticsClientScopeKey({ ...active, cloudClients: [other, client], cloudSyncStatus: 'pending' }), key);
+  for (const change of [{ cloudClients: [client] }, { cloudNamesEnabled: true }, { cloudEnabled: false }, { cloudSyncStatus: 'reconsent' }, { privacyPolicyVersion: version + 1 }]) {
+    assert.notEqual(statisticsClientScopeKey({ ...active, ...change }), key);
+  }
 });

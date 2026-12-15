@@ -26,7 +26,7 @@ grep -Fq "const dashboardDevices = useConnectedDevices(route === 'home', false);
 	fail '대시보드 연결 기기 요약은 주기 polling을 사용하지 않아야 합니다'
 grep -Fq "const safeshield = useSafeShieldStatus(route === 'home' || route === 'safeshield');" "$APP" || \
 	fail '대시보드는 SafeShield 상태를 불러와야 합니다'
-grep -Fq "const safeshieldStatistics = useSafeShieldStatistics(route === 'home' || route === 'safeshield', route === 'safeshield');" "$APP" || \
+grep -Fq "const safeshieldStatistics = useSafeShieldStatistics(route === 'home' || route === 'safeshield' || route === 'devices', route === 'safeshield' || route === 'devices');" "$APP" || \
 	fail '대시보드 SafeShield 통계는 주기 polling을 사용하지 않아야 합니다'
 grep -Fq "const firmware = useFirmwareUpdates(true);" "$APP" || \
 	fail '사이드바 알림을 위해 모든 화면에서 펌웨어 상태를 조회해야 합니다'

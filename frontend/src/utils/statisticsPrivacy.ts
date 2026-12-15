@@ -29,3 +29,28 @@ export function statisticsPrivacyDraft(data: PrivacyState) {
     clients: cloud ? [...data.cloudClients] : [],
   };
 }
+
+export const MAX_STATISTICS_CLIENTS = 128;
+
+export function statisticsClientMac(value: string): string | null {
+  const mac = value.toLowerCase();
+  return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac) ? mac : null;
+}
+
+export function statisticsClientScopeKey(data: PrivacyState): string {
+  const draft = statisticsPrivacyDraft(data);
+  return JSON.stringify([data.privacyPolicyVersion, data.consentVersion,
+    draft.local, draft.cloud, draft.names, [...draft.clients].sort()]);
+}
+
+export function canEditStatisticsClients(data: PrivacyState): boolean {
+  return !needsStatisticsConsent(data) && statisticsPrivacyDraft(data).cloud;
+}
+
+export function toggleStatisticsClient(clients: string[], value: string, allowed: boolean): string[] {
+  const mac = statisticsClientMac(value);
+  if (!mac) return clients;
+  if (!allowed) return clients.filter(client => client !== mac);
+  if (clients.includes(mac) || clients.length >= MAX_STATISTICS_CLIENTS) return clients;
+  return [...clients, mac];
+}

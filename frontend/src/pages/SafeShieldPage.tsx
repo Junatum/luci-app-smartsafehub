@@ -49,6 +49,8 @@ interface SafeShieldPageProps {
   onRetryStatistics: () => void;
   onSetEnabled: (enabled: boolean) => void;
   onOpenStatisticsPrivacy: () => void;
+  statisticsPrivacySummary?: ComponentChildren;
+  statisticsPrivacyEditor?: ComponentChildren;
 }
 
 function BooleanState({
@@ -564,6 +566,8 @@ export function SafeShieldPage({
   onRetryStatistics,
   onSetEnabled,
   onOpenStatisticsPrivacy,
+  statisticsPrivacySummary,
+  statisticsPrivacyEditor,
 }: SafeShieldPageProps) {
   const [lastKnownBlocklistCount, setLastKnownBlocklistCount] = useState<number | null>(null);
 
@@ -780,8 +784,11 @@ export function SafeShieldPage({
                 <DetailRow label="데이터 버전" value={data.artifact.version || '확인되지 않음'} />
               </dl>
             </section>
+            {statisticsPrivacySummary}
         </section>
       </section>
+
+      {statisticsPrivacyEditor}
 
       <ActionFeedback
         error={actionError}

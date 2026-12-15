@@ -28,7 +28,7 @@ grep -Fq "callSafeShield<RawSafeShieldStatistics>('statistics')" "$API" || \
   fail 'frontend API must call the safeshield statistics RPC'
 grep -Fq 'const STATISTICS_REFRESH_INTERVAL_MS = 60_000;' "$HOOK" || \
   fail 'statistics polling interval must remain 60 seconds'
-grep -Fq "useSafeShieldStatistics(route === 'home' || route === 'safeshield', route === 'safeshield')" "$APP" || \
+grep -Fq "useSafeShieldStatistics(route === 'home' || route === 'safeshield' || route === 'devices', route === 'safeshield' || route === 'devices')" "$APP" || \
   fail 'statistics resource must be shared between home and SafeShield with polling only on SafeShield'
 grep -Fq 'const DISPLAY_HOURS = 24;' "$PANEL" || \
   fail 'statistics chart must display the latest 24 hourly buckets'
@@ -152,4 +152,39 @@ grep -Fq 'const saved = await fetchSafeShieldStatistics();' "$PRIVACY" || fail '
 grep -Fq 'safeshieldStatistics.replaceData(saved)' "$APP" || fail 'verified save must supersede older polling responses'
 grep -Fq 'onClose &&' "$PRIVACY" || fail 'manual editing can be cancelled without withdrawing consent'
 grep -Fq 'onOpenStatisticsPrivacy={readonlyNotice}' "$ROOT_DIR/frontend/src/demo/main.tsx" || fail 'demo must not call real consent API'
+DEVICES_PAGE="$ROOT_DIR/frontend/src/pages/ConnectedDevicesPage.tsx"
+if grep -Fq 'macs.map' "$PRIVACY" || grep -Fq 'data.devices.filter' "$PRIVACY"; then
+  fail 'initial consent must not require an already collected statistics inventory'
+fi
+grep -Fq 'local && cloud ? clients : []' "$PRIVACY" || fail 'overall withdrawal must clear grants while other edits preserve them'
+grep -Fq '연결된 기기 메뉴에서 선택' "$PRIVACY" || fail 'consent must explain where to select clients later'
+grep -Fq 'statisticsClientMac(device.mac)' "$DEVICES_PAGE" || fail 'grant selection must use connected device inventory'
+grep -Fq 'missingClients.map' "$DEVICES_PAGE" || fail 'absent grants must remain revocable'
+grep -Fq 'privacy.onSave(edit.base, edit.clients)' "$DEVICES_PAGE" || fail 'client grant changes must require an explicit save'
+grep -Fq 'statisticsClientScopeKey(latest) !== base' "$APP" || fail 'stale settings must not silently overwrite current consent'
+grep -Fq 'setSafeShieldStatisticsPrivacy(draft.local, draft.cloud, draft.names, clients)' "$APP" || fail 'client scope updates must preserve the current consent flags'
+# The overview keeps the compact summary below protection data and the full
+# editor outside the two-column grid. The dashboard retains its first-run UI.
+SAFE_PAGE="$ROOT_DIR/frontend/src/pages/SafeShieldPage.tsx"
+grep -Fq 'compact={embeddedPrivacy}' "$APP" || fail 'embedded summary must use the narrow layout'
+grep -Fq 'statisticsPrivacySummary={embeddedPrivacy ? privacySummary : null}' "$APP" || fail 'SafeShield must receive the compact summary'
+grep -Fq 'statisticsPrivacyEditor={embeddedPrivacy ? privacyEditor : null}' "$APP" || fail 'SafeShield must receive the full editor separately'
+grep -Fq '{!embeddedPrivacy && (privacyEditor || privacySummary)}' "$APP" || fail 'embedded editor must not also appear at the top of the app'
+grep -Fq 'safeshield.data?.available === true && !safeshield.loading && !safeshield.error' "$APP" || fail 'keep privacy controls reachable when protection status is unavailable'
+grep -Fq '}, [manualPrivacy, showPrivacy, embeddedPrivacy]);' "$APP" || fail 'focus the editor after opening or moving it'
+awk '
+  /aria-label="보호 데이터 세부 정보"/ { details = NR }
+  /\{statisticsPrivacySummary\}/ { summary = NR; summaries++ }
+  /\{statisticsPrivacyEditor\}/ { editor = NR; editors++; if (previous !~ /^[[:space:]]*$/ || beforePrevious !~ /^      <\/section>$/) exit 1 }
+  /<SafeShieldStatisticsPanel/ { activity = NR }
+  { beforePrevious = previous; previous = $0 }
+  END { if (!(details && details < summary && summary < editor && editor < activity && summaries == 1 && editors == 1)) exit 1 }
+' "$SAFE_PAGE" || fail 'summary must follow protection data and editor must be full-width above activity'
+grep -Fq "compact ? 'mt-4 min-w-0 border-t border-slate-200 pt-4'" "$PRIVACY" || fail 'embedded summary must use a compact separated section'
+grep -Fq 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1' "$PRIVACY" || fail 'compact status rows must wrap at narrow widths'
+grep -Fq 'flex flex-col items-center gap-4 rounded-2xl' "$PANEL" || fail 'empty activity icon, copy and button must have separate vertical spacing'
+grep -Fq 'flex max-w-lg flex-col gap-2' "$PANEL" || fail 'empty activity title and description must have explicit spacing'
+grep -Fq 'm-0 text-sm leading-6 text-slate-600' "$PANEL" || fail 'empty activity description must have readable line height'
+grep -Fq 'inline-flex min-h-11 items-center justify-center rounded-xl' "$PANEL" || fail 'empty activity CTA must retain a comfortable touch target'
+
 echo 'PASS: SafeShield statistics API, ACL, toggle, polling and Chart.js 24-hour UI contracts are consistent'
