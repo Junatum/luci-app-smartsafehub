@@ -32,7 +32,7 @@ grep -Fq "useSafeShieldStatistics(route === 'home' || route === 'safeshield', ro
   fail 'statistics resource must be shared between home and SafeShield with polling only on SafeShield'
 grep -Fq 'const DISPLAY_HOURS = 24;' "$PANEL" || \
   fail 'statistics chart must display the latest 24 hourly buckets'
-grep -Fq 'DNS 요청 원본은 저장하지 않고 숫자만 로컬 메모리에 집계합니다.' "$PANEL" || \
+grep -Fq '개별 DNS 질의 도메인은 저장하지 않고 요청·차단 건수와 기기별 통계를 공유기 내부에 집계합니다.' "$PANEL" || \
   fail 'statistics UI must explain local aggregate-only behavior'
 grep -Fq '<SafeShieldBlockedBarChart buckets={buckets} />' "$PANEL" || \
   fail 'statistics panel must render the Chart.js bar chart component'
@@ -109,7 +109,7 @@ grep -Fq "'safeshield_statistics_update'" "$API" || \
 grep -Fq "'config_update'" "$API" || \
   fail 'statistics toggle must retain direct SafeShield config_update as an upgrade-session fallback'
 grep -Fq 'statistics_enabled: enabled' "$API" || \
-  fail 'statistics fallback must only update statistics_enabled'
+  fail 'statistics fallback must update the explicit local preference'
 grep -Fq 'collectorRunning: boolValue(source.collector_running)' "$API" || \
   fail 'statistics API must expose collector runtime state'
 grep -Fq 'role="switch"' "$PANEL" || \
@@ -146,4 +146,16 @@ grep -Fq '비활성화하는 중…' "$PANEL" || \
 grep -Fq 'scheduleStatisticsRefreshes([500, 1500]);' "$ROOT_DIR/frontend/src/hooks/useSafeShieldActions.ts" || \
   fail 'statistics toggle must use short statistics-only follow-up refreshes'
 
+PRIVACY="$ROOT_DIR/frontend/src/components/StatisticsPrivacyCard.tsx"
+grep -Fq 'data.privacyPolicyVersion === 2' "$APP" || fail 'consent UI requires new SafeShield policy contract'
+grep -Fq 'data.consentVersion !== 2' "$APP" || fail 'undecided devices must see initial disclosure'
+grep -Fq 'save(false, false)' "$PRIVACY" || fail 'refusal must be explicit and available'
+grep -Fq 'disabled={!local}' "$PRIVACY" || fail 'cloud requires local consent'
+grep -Fq 'consent_version: 2' "$API" || fail 'RPC must pass disclosure version'
+grep -Fq 'cloud_statistics_enabled: local && cloud' "$API" || fail 'cloud scope must not be inferred from local collection'
+grep -Fq 'window.confirm' "$PANEL" || fail 'legacy local toggle must show consent notice before enabling'
+
+grep -Fq 'cloud_names_enabled: local && cloud && names' "$API" || fail 'device name disclosure must be separate'
+grep -Fq 'cloud_clients: local && cloud ? clients : []' "$API" || fail 'client scope must be explicit'
+grep -Fq 'https://www.smartsafehub.com/privacy' "$PRIVACY" || fail 'privacy link must use public path'
 echo 'PASS: SafeShield statistics API, ACL, toggle, polling and Chart.js 24-hour UI contracts are consistent'

@@ -294,6 +294,12 @@ const hourly = Array.from({ length: 24 }, (_, i) => {
   };
 });
 export const demoStatistics: SafeShieldStatistics = {
+  privacyPolicyVersion: 2,
+  consentVersion: 2,
+  cloudSyncStatus: 'off',
+  cloudEnabled: false,
+  cloudNamesEnabled: false,
+  cloudClients: [],
   enabled: true, collectorRunning: true, available: true, schemaVersion: 1, volatile: true,
   startedAt: now - 7 * 86400, updatedAt: now - 30, retentionHours: 168,
   totals: { queries: hourly.reduce((sum, item) => sum + item.queries, 0), blocked: hourly.reduce((sum, item) => sum + item.blocked, 0) },

@@ -197,8 +197,10 @@ export function SafeShieldStatisticsPanel({
                   ? 'cursor-wait opacity-80'
                   : 'disabled:cursor-not-allowed disabled:opacity-50'
               } ${targetEnabled ? 'bg-teal-600' : 'bg-slate-300'}`}
-              disabled={action !== null}
-              onClick={() => onSetEnabled(!data.enabled)}
+              disabled={action !== null || data.privacyPolicyVersion !== 2}
+              onClick={() => {
+                if (data.enabled || window.confirm('공유기 안에서 기기 이름, MAC·IP 주소, DHCP 식별정보와 시간대별 DNS 요청·차단 건수를 최대 7일 보관합니다. 일반적으로 60초마다 수집하며, 클라우드 전송은 별도 선택입니다. 동의하지 않아도 DNS 보호를 사용할 수 있습니다. 끄면 로컬 통계가 삭제됩니다. 로컬 통계 수집에 동의하시겠습니까?')) onSetEnabled(!data.enabled);
+              }}
               role="switch"
               type="button"
             >
@@ -217,7 +219,7 @@ export function SafeShieldStatisticsPanel({
         }
         eyebrow="Activity"
         title="최근 24시간 보호 활동"
-        description="DNS 요청 원본은 저장하지 않고 숫자만 로컬 메모리에 집계합니다."
+        description="개별 DNS 질의 도메인은 저장하지 않고 요청·차단 건수와 기기별 통계를 공유기 내부에 집계합니다."
       />
     <section
       aria-busy={statisticsActionBusy}
@@ -227,7 +229,7 @@ export function SafeShieldStatisticsPanel({
     >
       {!data.enabled ? (
         <div class="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-          통계 수집이 꺼져 있습니다. 활성화하면 DNS 요청 원본은 저장하지 않고 요청 수와 차단 수만 로컬 메모리에 집계합니다.
+          통계 수집이 꺼져 있습니다. 활성화하면 개별 DNS 질의 도메인을 저장하지 않고 공유기 내부에 요청·차단 건수와 기기별 통계를 집계합니다.
         </div>
       ) : null}
 

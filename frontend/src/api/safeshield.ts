@@ -35,6 +35,12 @@ interface RawSafeShieldStatus {
 
 interface RawSafeShieldStatistics {
   enabled?: unknown;
+  privacy_policy_version?: unknown;
+  consent_version?: unknown;
+  cloud_sync_status?: unknown;
+  cloud_enabled?: unknown;
+  cloud_names_enabled?: unknown;
+  cloud_clients?: unknown;
   collector_running?: unknown;
   schema?: Record<string, unknown>;
   volatile?: unknown;
@@ -160,6 +166,12 @@ async function callManagedSafeShield<T>(
 function unavailableStatistics(): SafeShieldStatistics {
   return {
     enabled: false,
+    privacyPolicyVersion: 0,
+    consentVersion: 0,
+    cloudSyncStatus: 'off',
+    cloudEnabled: false,
+    cloudNamesEnabled: false,
+    cloudClients: [],
     collectorRunning: false,
     available: false,
     schemaVersion: 0,
@@ -222,6 +234,12 @@ function normalizeStatistics(sourceValue: RawSafeShieldStatistics): SafeShieldSt
 
   return {
     enabled: boolValue(source.enabled),
+    privacyPolicyVersion: numberValue(source.privacy_policy_version),
+    consentVersion: numberValue(source.consent_version),
+    cloudSyncStatus: typeof source.cloud_sync_status === 'string' ? source.cloud_sync_status : 'off',
+    cloudEnabled: boolValue(source.cloud_enabled),
+    cloudNamesEnabled: boolValue(source.cloud_names_enabled),
+    cloudClients: Array.isArray(source.cloud_clients) ? source.cloud_clients.filter((v): v is string => typeof v === "string") : [],
     collectorRunning: boolValue(source.collector_running),
     available: source.available !== false,
     schemaVersion: numberValue(schema.version),
@@ -423,9 +441,9 @@ export async function setSafeShieldStatisticsEnabled(
 ): Promise<SafeShieldStatisticsEnabledResult> {
   const response = await callManagedSafeShield<RawSafeShieldMutation>(
     'safeshield_statistics_update',
-    { enabled },
+    { enabled, cloud_enabled: false, names_enabled: false, clients: [], consent_version: 2 },
     'config_update',
-    { values: { statistics_enabled: enabled } },
+    { consent_version: 2, values: { statistics_enabled: enabled, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } },
   );
 
   const changed = Array.isArray(response.changed)
@@ -438,6 +456,15 @@ export async function setSafeShieldStatisticsEnabled(
     restarted: boolValue(response.restarted),
     reconciled: boolValue(response.reconciled),
   };
+}
+
+export async function setSafeShieldStatisticsPrivacy(local: boolean, cloud: boolean, names: boolean, clients: string[]): Promise<void> {
+  await callManagedSafeShield<RawSafeShieldMutation>(
+    'safeshield_statistics_update',
+    { enabled: local, cloud_enabled: local && cloud, names_enabled: local && cloud && names, clients: local && cloud ? clients : [], consent_version: 2 },
+    'config_update',
+    { consent_version: 2, values: { statistics_enabled: local, cloud_statistics_enabled: local && cloud, cloud_names_enabled: local && cloud && names, cloud_clients: local && cloud ? clients : [] } },
+  );
 }
 
 export async function fetchSafeShieldStatus(): Promise<SafeShieldStatus> {

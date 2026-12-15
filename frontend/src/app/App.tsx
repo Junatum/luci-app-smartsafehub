@@ -5,6 +5,7 @@ import { fetchActivityHistory, fetchAppsCatalog, fetchAppsStatus, fetchAppsMetri
   revokeRecommendedRule, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
 
 import { AppShell } from '../components/AppShell';
+import { StatisticsPrivacyCard } from '../components/StatisticsPrivacyCard';
 import { PageTabs } from '../components/PageTabs';
 import { useActivityHistory } from '../hooks/useActivityHistory';
 import { useAsyncResource } from '../hooks/useAsyncResource';
@@ -680,6 +681,10 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
       route={route}
       updateCount={updateCount}
     >
+      {safeshieldStatistics.data && safeshieldStatistics.data.privacyPolicyVersion === 2 &&
+        (route === 'safeshield' || (route === 'home' && (safeshieldStatistics.data.consentVersion !== 2 || safeshieldStatistics.data.cloudSyncStatus === 'reconsent'))) && (
+          <StatisticsPrivacyCard data={safeshieldStatistics.data} refresh={safeshieldStatistics.refresh} disabled={safeshieldActions.action !== null} />
+        )}
       {content}
     </AppShell>
   );
