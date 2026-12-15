@@ -63,6 +63,7 @@ interface HomePageProps {
   lanLoading: boolean;
   loading: boolean;
   onRetry: () => void;
+  onOpenStatisticsPrivacy: () => void;
   safeshield: SafeShieldStatus | null;
   safeshieldError: string | null;
   safeshieldLoading: boolean;
@@ -484,6 +485,7 @@ export function HomePage({
   lanLoading,
   loading,
   onRetry,
+  onOpenStatisticsPrivacy,
   safeshield,
   safeshieldError,
   safeshieldLoading,
@@ -758,6 +760,7 @@ export function HomePage({
             error={statisticsError}
             loading={statisticsLoading}
             nowTimestamp={relativeNow}
+            onOpenPrivacy={onOpenStatisticsPrivacy}
             refreshing={statisticsRefreshing}
           />
 

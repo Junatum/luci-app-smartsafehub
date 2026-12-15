@@ -48,7 +48,7 @@ interface SafeShieldPageProps {
   onRetry: () => void;
   onRetryStatistics: () => void;
   onSetEnabled: (enabled: boolean) => void;
-  onSetStatisticsEnabled: (enabled: boolean) => void;
+  onOpenStatisticsPrivacy: () => void;
 }
 
 function BooleanState({
@@ -563,7 +563,7 @@ export function SafeShieldPage({
   onRetry,
   onRetryStatistics,
   onSetEnabled,
-  onSetStatisticsEnabled,
+  onOpenStatisticsPrivacy,
 }: SafeShieldPageProps) {
   const [lastKnownBlocklistCount, setLastKnownBlocklistCount] = useState<number | null>(null);
 
@@ -795,7 +795,7 @@ export function SafeShieldPage({
         error={statisticsError}
         loading={statisticsLoading}
         onRetry={onRetryStatistics}
-        onSetEnabled={onSetStatisticsEnabled}
+        onOpenPrivacy={onOpenStatisticsPrivacy}
         refreshing={statisticsRefreshing}
       />
 

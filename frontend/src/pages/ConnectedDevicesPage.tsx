@@ -295,7 +295,8 @@ export function ConnectedDevicesPage({
       </section>
 
       <section class="mt-7" aria-label="기기 목록 및 필터">
-        <SectionHeading eyebrow="Device inventory" title="기기 목록" description="연결된 기기를 검색하고 무선·유선 상태별로 확인합니다." />
+        <SectionHeading eyebrow="Device inventory" title="기기 목록" description="연결된 기기를 검색하고 무선·유선 상태별로 확인합니다."
+          action={<a href="#safeshield" class="inline-flex rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-teal-700 no-underline">클라우드 보호 통계 설정 →</a>} />
         <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
           <div class="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="ssh-touch-scroll flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-1" role="group" aria-label="기기 필터">

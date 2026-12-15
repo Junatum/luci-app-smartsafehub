@@ -11,6 +11,7 @@ import type {
   SafeShieldStatus,
 } from '../types/safeshield';
 import { callApi, callRpc, RpcError } from './rpc';
+import { STATISTICS_DISCLOSURE_VERSION } from '../utils/statisticsPrivacy';
 
 const API_OBJECT = 'safeshield';
 const SMARTSAFEHUB_API_OBJECT = 'smartsafehub';
@@ -441,9 +442,9 @@ export async function setSafeShieldStatisticsEnabled(
 ): Promise<SafeShieldStatisticsEnabledResult> {
   const response = await callManagedSafeShield<RawSafeShieldMutation>(
     'safeshield_statistics_update',
-    { enabled, cloud_enabled: false, names_enabled: false, clients: [], consent_version: 2 },
+    { enabled, cloud_enabled: false, names_enabled: false, clients: [], consent_version: STATISTICS_DISCLOSURE_VERSION },
     'config_update',
-    { consent_version: 2, values: { statistics_enabled: enabled, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } },
+    { consent_version: STATISTICS_DISCLOSURE_VERSION, values: { statistics_enabled: enabled, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } },
   );
 
   const changed = Array.isArray(response.changed)
@@ -461,9 +462,9 @@ export async function setSafeShieldStatisticsEnabled(
 export async function setSafeShieldStatisticsPrivacy(local: boolean, cloud: boolean, names: boolean, clients: string[]): Promise<void> {
   await callManagedSafeShield<RawSafeShieldMutation>(
     'safeshield_statistics_update',
-    { enabled: local, cloud_enabled: local && cloud, names_enabled: local && cloud && names, clients: local && cloud ? clients : [], consent_version: 2 },
+    { enabled: local, cloud_enabled: local && cloud, names_enabled: local && cloud && names, clients: local && cloud ? clients : [], consent_version: STATISTICS_DISCLOSURE_VERSION },
     'config_update',
-    { consent_version: 2, values: { statistics_enabled: local, cloud_statistics_enabled: local && cloud, cloud_names_enabled: local && cloud && names, cloud_clients: local && cloud ? clients : [] } },
+    { consent_version: STATISTICS_DISCLOSURE_VERSION, values: { statistics_enabled: local, cloud_statistics_enabled: local && cloud, cloud_names_enabled: local && cloud && names, cloud_clients: local && cloud ? clients : [] } },
   );
 }
 

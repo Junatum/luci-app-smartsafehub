@@ -1,11 +1,12 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { fetchActivityHistory, fetchAppsCatalog, fetchAppsStatus, fetchAppsMetrics, refreshAppsCatalog, refreshAppsStatus, refreshAppsMetrics, installVerifiedApp, repairVerifiedApp, updateVerifiedApp, removeVerifiedApp, fetchGuestWifiQr, fetchRecommendedRulesStatus, refreshRecommendedRulesStatus,
   revokeRecommendedRule, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
 
 import { AppShell } from '../components/AppShell';
-import { StatisticsPrivacyCard } from '../components/StatisticsPrivacyCard';
+import { StatisticsPrivacyCard, StatisticsPrivacySummary } from '../components/StatisticsPrivacyCard';
+import { needsStatisticsConsent, supportsStatisticsPrivacy } from '../utils/statisticsPrivacy';
 import { PageTabs } from '../components/PageTabs';
 import { useActivityHistory } from '../hooks/useActivityHistory';
 import { useAsyncResource } from '../hooks/useAsyncResource';
@@ -151,6 +152,29 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
   const safeshieldStatistics = useSafeShieldStatistics(route === 'home' || route === 'safeshield', route === 'safeshield');
   const dashboardSafeShield = safeshield;
   const dashboardSafeShieldStatistics = safeshieldStatistics;
+  const [privacyEditorRoute, setPrivacyEditorRoute] = useState<'home' | 'safeshield' | null>(null);
+  const privacyEditorRef = useRef<HTMLDivElement>(null);
+  const privacyData = safeshieldStatistics.data;
+  const privacySupported = privacyData !== null && supportsStatisticsPrivacy(privacyData);
+  const autoPrivacy = route === 'home' && privacyData !== null && needsStatisticsConsent(privacyData);
+  const manualPrivacy = privacyEditorRoute === route;
+  const showPrivacy = (autoPrivacy || manualPrivacy) && privacySupported;
+  const focusPrivacyEditor = () => {
+    privacyEditorRef.current?.focus();
+    privacyEditorRef.current?.scrollIntoView({ block: 'start' });
+  };
+  const openPrivacyEditor = () => {
+    if (route !== 'home' && route !== 'safeshield') return;
+    setPrivacyEditorRoute(route);
+    focusPrivacyEditor();
+  };
+  useEffect(() => {
+    if (privacyEditorRoute !== route) setPrivacyEditorRoute(null);
+  }, [route]);
+  useEffect(() => {
+    if (manualPrivacy && showPrivacy) focusPrivacyEditor();
+  }, [manualPrivacy, showPrivacy]);
+
   const rules = useSafeShieldRules(route === 'rules');
   const deviceRegistration = useDeviceRegistration(route === 'account');
   const { registered: dashboardAccountRegistered, recoveryRequired: deviceRecoveryRequired } = useDashboardAccountStatus(
@@ -529,9 +553,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
           onRetry={() => void safeshield.refresh()}
           onRetryStatistics={() => void safeshieldStatistics.refresh()}
           onSetEnabled={(enabled) => void safeshieldActions.setEnabled(enabled)}
-          onSetStatisticsEnabled={(enabled) =>
-            void safeshieldActions.setStatisticsEnabled(enabled)
-          }
+          onOpenStatisticsPrivacy={openPrivacyEditor}
         />
       );
       break;
@@ -596,6 +618,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
           statisticsError={dashboardSafeShieldStatistics.error}
           statisticsLoading={dashboardSafeShieldStatistics.loading}
           statisticsRefreshing={dashboardSafeShieldStatistics.refreshing}
+          onOpenStatisticsPrivacy={openPrivacyEditor}
           updates={updates.data}
           updatesError={updates.error}
           updatesLoading={updates.loading}
@@ -681,10 +704,23 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
       route={route}
       updateCount={updateCount}
     >
-      {safeshieldStatistics.data && safeshieldStatistics.data.privacyPolicyVersion === 2 &&
-        (route === 'safeshield' || (route === 'home' && (safeshieldStatistics.data.consentVersion !== 2 || safeshieldStatistics.data.cloudSyncStatus === 'reconsent'))) && (
-          <StatisticsPrivacyCard data={safeshieldStatistics.data} refresh={safeshieldStatistics.refresh} disabled={safeshieldActions.action !== null} />
-        )}
+      {privacyData && showPrivacy ? (
+        <div ref={privacyEditorRef} tabIndex={-1} class="scroll-mt-4 focus:outline-none">
+          <StatisticsPrivacyCard
+            data={privacyData}
+            refresh={safeshieldStatistics.refresh}
+            disabled={safeshieldActions.action !== null || safeshieldStatistics.error !== null}
+            onSaved={saved => {
+              safeshieldStatistics.replaceData(saved);
+              setPrivacyEditorRoute(null);
+            }}
+            {...(manualPrivacy && !autoPrivacy ? { onClose: () => setPrivacyEditorRoute(null) } : {})}
+          />
+        </div>
+      ) : privacyData && (route === 'safeshield' || autoPrivacy) ? (
+        <StatisticsPrivacySummary data={privacyData} onOpen={openPrivacyEditor}
+          disabled={safeshieldActions.action !== null || safeshieldStatistics.error !== null} />
+      ) : null}
       {content}
     </AppShell>
   );

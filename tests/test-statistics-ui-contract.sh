@@ -112,19 +112,11 @@ grep -Fq 'statistics_enabled: enabled' "$API" || \
   fail 'statistics fallback must update the explicit local preference'
 grep -Fq 'collectorRunning: boolValue(source.collector_running)' "$API" || \
   fail 'statistics API must expose collector runtime state'
-grep -Fq 'role="switch"' "$PANEL" || \
-  fail 'statistics panel must expose an accessible enable switch'
-grep -Fq 'onSetEnabled(!data.enabled)' "$PANEL" || \
-  fail 'statistics switch must toggle the current enabled state'
+grep -Fq 'onClick={onOpenPrivacy}' "$PANEL" || fail 'statistics panel must open the shared privacy editor'
+if grep -Fq 'window.confirm' "$PANEL" || grep -Fq 'onSetEnabled(!data.enabled)' "$PANEL"; then
+  fail 'statistics panel must not bypass the full consent disclosure'
+fi
 
-grep -Fq 'reconciled: boolValue(response.reconciled)' "$API" || \
-  fail 'statistics toggle must normalize backend reconciliation state'
-grep -Fq "action === 'statistics-enable' || action === 'statistics-disable'" "$PANEL" || \
-  fail 'statistics panel must expose a dedicated busy state for toggle actions'
-grep -Fq 'animate-spin' "$PANEL" || \
-  fail 'statistics switch must show a spinner while the setting is being reconciled'
-grep -Fq '<ReloadIcon aria-hidden="true" class="size-3 animate-spin text-teal-600" />' "$PANEL" || \
-  fail 'statistics switch spinner must use the shared reload icon'
 grep -Fq '.ssh-app button.ssh-switch-control {' "$ROOT_DIR/frontend/src/styles/app.css" || \
   fail 'switch geometry must override the mobile button touch-target rule'
 grep -Fq '.ssh-switch-thumb {' "$ROOT_DIR/frontend/src/styles/app.css" || \
@@ -137,25 +129,27 @@ grep -Fq 'max-height: 1.25rem;' "$ROOT_DIR/frontend/src/styles/app.css" || \
   fail 'switch thumb height must stay circular on narrow screens'
 grep -Fq 'background-color: #fff;' "$ROOT_DIR/frontend/src/styles/app.css" || \
   fail 'shared switch thumb must stay white under the dark-theme utility remap'
-grep -Fq 'cursor-wait' "$PANEL" || \
-  fail 'statistics panel must show a wait cursor while the setting is being reconciled'
-grep -Fq '활성화하는 중…' "$PANEL" || \
-  fail 'statistics panel must show an enabling state label'
-grep -Fq '비활성화하는 중…' "$PANEL" || \
-  fail 'statistics panel must show a disabling state label'
-grep -Fq 'scheduleStatisticsRefreshes([500, 1500]);' "$ROOT_DIR/frontend/src/hooks/useSafeShieldActions.ts" || \
-  fail 'statistics toggle must use short statistics-only follow-up refreshes'
-
 PRIVACY="$ROOT_DIR/frontend/src/components/StatisticsPrivacyCard.tsx"
-grep -Fq 'data.privacyPolicyVersion === 2' "$APP" || fail 'consent UI requires new SafeShield policy contract'
-grep -Fq 'data.consentVersion !== 2' "$APP" || fail 'undecided devices must see initial disclosure'
+POLICY="$ROOT_DIR/frontend/src/utils/statisticsPrivacy.ts"
+DASHBOARD="$ROOT_DIR/frontend/src/components/DashboardSafeShieldActivity.tsx"
+grep -Fq 'data.consentVersion !== data.privacyPolicyVersion' "$POLICY" || fail 'compare accepted and required consent versions'
+grep -Fq 'data.privacyPolicyVersion === STATISTICS_DISCLOSURE_VERSION' "$POLICY" || fail 'unknown versions must not reuse older disclosure text'
+grep -Fq "route === 'home' && privacyData !== null && needsStatisticsConsent(privacyData)" "$APP" || fail 'only undecided or reconsent dashboard sessions open automatically'
+grep -Fq 'StatisticsPrivacySummary data={privacyData}' "$APP" || fail 'SafeShield must show compact privacy settings'
+grep -Fq 'data && supportsStatisticsPrivacy(data) && !data.enabled' "$DASHBOARD" || fail 'disabled statistics must expose settings even without a snapshot'
+grep -Fq 'onClick={onOpenPrivacy}' "$DASHBOARD" || fail 'dashboard must reopen privacy settings'
 grep -Fq 'save(false, false)' "$PRIVACY" || fail 'refusal must be explicit and available'
 grep -Fq 'disabled={!local}' "$PRIVACY" || fail 'cloud requires local consent'
-grep -Fq 'consent_version: 2' "$API" || fail 'RPC must pass disclosure version'
+grep -Fq 'disabled={!local || !cloud}' "$PRIVACY" || fail 'device names require cloud consent'
+grep -Fq 'consent_version: STATISTICS_DISCLOSURE_VERSION' "$API" || fail 'RPC must pass the rendered disclosure version'
 grep -Fq 'cloud_statistics_enabled: local && cloud' "$API" || fail 'cloud scope must not be inferred from local collection'
-grep -Fq 'window.confirm' "$PANEL" || fail 'legacy local toggle must show consent notice before enabling'
-
 grep -Fq 'cloud_names_enabled: local && cloud && names' "$API" || fail 'device name disclosure must be separate'
 grep -Fq 'cloud_clients: local && cloud ? clients : []' "$API" || fail 'client scope must be explicit'
 grep -Fq 'https://www.smartsafehub.com/privacy' "$PRIVACY" || fail 'privacy link must use public path'
+grep -Fq 'https://www.smartsafehub.com/terms' "$PRIVACY" || fail 'terms link must use public path'
+grep -Fq '통계 예시 · 실제 데이터 아님' "$PRIVACY" || fail 'illustrative statistics must not appear as live protection results'
+grep -Fq 'const saved = await fetchSafeShieldStatistics();' "$PRIVACY" || fail 'must confirm saved consent before dismissing the editor'
+grep -Fq 'safeshieldStatistics.replaceData(saved)' "$APP" || fail 'verified save must supersede older polling responses'
+grep -Fq 'onClose &&' "$PRIVACY" || fail 'manual editing can be cancelled without withdrawing consent'
+grep -Fq 'onOpenStatisticsPrivacy={readonlyNotice}' "$ROOT_DIR/frontend/src/demo/main.tsx" || fail 'demo must not call real consent API'
 echo 'PASS: SafeShield statistics API, ACL, toggle, polling and Chart.js 24-hour UI contracts are consistent'
