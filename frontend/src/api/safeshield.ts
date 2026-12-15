@@ -39,6 +39,9 @@ interface RawSafeShieldStatistics {
   privacy_policy_version?: unknown;
   consent_version?: unknown;
   cloud_sync_status?: unknown;
+  cloud_first_bucket_at?: unknown;
+  cloud_last_upload_at?: unknown;
+  cloud_next_upload_at?: unknown;
   cloud_enabled?: unknown;
   cloud_names_enabled?: unknown;
   cloud_clients?: unknown;
@@ -238,6 +241,9 @@ function normalizeStatistics(sourceValue: RawSafeShieldStatistics): SafeShieldSt
     privacyPolicyVersion: numberValue(source.privacy_policy_version),
     consentVersion: numberValue(source.consent_version),
     cloudSyncStatus: typeof source.cloud_sync_status === 'string' ? source.cloud_sync_status : 'off',
+    cloudFirstBucketAt: numberValue(source.cloud_first_bucket_at),
+    cloudLastUploadAt: numberValue(source.cloud_last_upload_at),
+    cloudNextUploadAt: numberValue(source.cloud_next_upload_at),
     cloudEnabled: boolValue(source.cloud_enabled),
     cloudNamesEnabled: boolValue(source.cloud_names_enabled),
     cloudClients: Array.isArray(source.cloud_clients) ? source.cloud_clients.filter((v): v is string => typeof v === "string") : [],

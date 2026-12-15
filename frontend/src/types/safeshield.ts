@@ -102,6 +102,9 @@ export interface SafeShieldStatistics {
   privacyPolicyVersion: number;
   consentVersion: number;
   cloudSyncStatus: string;
+  cloudFirstBucketAt?: number;
+  cloudLastUploadAt?: number;
+  cloudNextUploadAt?: number;
   cloudEnabled: boolean;
   cloudNamesEnabled: boolean;
   cloudClients: string[];

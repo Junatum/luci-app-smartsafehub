@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { fetchSafeShieldStatistics, setSafeShieldStatisticsPrivacy } from '../api/safeshield';
 import type { SafeShieldStatistics } from '../types/safeshield';
-import { statisticsPrivacyDraft, supportsStatisticsPrivacy, needsStatisticsConsent } from '../utils/statisticsPrivacy';
+import { statisticsPrivacyDraft, supportsStatisticsPrivacy, needsStatisticsConsent, statisticsUploadTiming } from '../utils/statisticsPrivacy';
 import { DatabaseIcon, DevicesIcon, GlobeIcon, ShieldIcon, SettingsIcon } from './Icons';
 
 const cardClass = 'mb-5 min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6';
@@ -16,6 +16,7 @@ export function StatisticsPrivacySummary({ data, onOpen, disabled, compact = fal
 }) {
   const draft = statisticsPrivacyDraft(data);
   const supported = supportsStatisticsPrivacy(data);
+  const timing = statisticsUploadTiming(data);
   const cloudStatus = data.cloudSyncStatus === 'reconsent' ? '다시 동의 필요'
     : draft.cloud && data.cloudSyncStatus === 'pending' ? '서버 확인 중'
       : draft.cloud ? '사용 중' : '사용 안 함';
@@ -39,6 +40,7 @@ export function StatisticsPrivacySummary({ data, onOpen, disabled, compact = fal
             <dt class="text-xs text-slate-600">{label}</dt><dd class={`${compact ? 'm-0 text-xs' : 'mt-1 ml-0 text-sm'} font-bold ${value === '사용 중' ? 'text-teal-700' : 'text-slate-700'}`}>{value}</dd>
           </div>)}
         </dl>
+        {timing && <p class="mt-3 mb-0 text-xs leading-5 text-slate-600">{timing}</p>}
         <p class="mt-3 mb-0 text-xs text-slate-600">{needsStatisticsConsent(data) ? '개인정보 안내를 확인하고 원하는 기능을 선택해 주세요.' : `동의 문안 v${data.consentVersion} · 언제든지 설정을 변경하거나 철회할 수 있습니다.`}</p>
       </>}
     </section>
@@ -138,7 +140,7 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
           checked={cloud} disabled={!local} onChange={value => setDraft(old => value ? { ...old, cloud: true } : { ...old, cloud: false, names: false })} />
         <PrivacyOption icon={<DevicesIcon class="size-5" />} title="클라우드에 기기 이름 표시"
           benefit="iPhone, MacBook 등 자동으로 확인된 이름으로 기기를 쉽게 구분하세요."
-          notice="선택 기기의 실제 호스트명을 클라우드 통계와 함께 전송하고 같은 보관기간을 적용합니다. 이름에 개인정보가 포함될 수 있으며 IP·MAC 주소 형태의 이름은 전송하지 않습니다. 이름 표시를 끄면 서버 반영 후 기존 이름이 정리됩니다."
+          notice="선택 기기의 실제 호스트명을 클라우드 통계와 함께 전송하며, 설정 변경 시 이미 통계가 있는 기기의 현재 이름을 먼저 동기화할 수 있습니다. 같은 보관기간을 적용합니다. 이름에 개인정보가 포함될 수 있으며 IP·MAC 주소 형태의 이름은 전송하지 않습니다. 이름 표시를 끄면 서버 반영 후 기존 이름이 정리됩니다."
           checked={names} disabled={!local || !cloud} onChange={value => setDraft(old => ({ ...old, names: value }))} />
         {local && cloud && <p class="m-0 text-xs leading-5 text-slate-600">클라우드에서 확인할 기기는 설정 저장 후 연결된 기기 메뉴에서 선택할 수 있습니다. 선택하지 않은 기기는 전체 집계에만 포함됩니다.{clients.length > 0 ? ` 기존 허용 기기 ${clients.length}대는 유지됩니다.` : ''}</p>}
       </fieldset>

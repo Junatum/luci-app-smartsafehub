@@ -54,3 +54,19 @@ export function toggleStatisticsClient(clients: string[], value: string, allowed
   if (clients.includes(mac) || clients.length >= MAX_STATISTICS_CLIENTS) return clients;
   return [...clients, mac];
 }
+
+// Estimates only: an offline router or a failed upload can delay reception.
+export function statisticsUploadTiming(data: PrivacyState & Pick<SafeShieldStatistics,
+  'cloudFirstBucketAt' | 'cloudLastUploadAt' | 'cloudNextUploadAt'>, now = Date.now() / 1000): string {
+  if (!statisticsPrivacyDraft(data).cloud) return '';
+  if (data.cloudSyncStatus !== 'synced') return '서버 동의 확인 후 통계를 전송합니다.';
+  const format = (timestamp: number) => new Date(timestamp * 1000).toLocaleString('ko-KR', {
+    month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+  const first = data.cloudFirstBucketAt ?? 0;
+  const next = data.cloudNextUploadAt ?? 0;
+  if (first > now) return `새 통계는 ${format(first)} 이후 수집분부터 전송합니다.`;
+  if (next > now && (data.cloudLastUploadAt ?? 0) > 0) return `다음 전송 예상: ${format(next)}`;
+  if (first > 0 || next > 0) return '클라우드 통계 전송 대기 중입니다. 연결 상태에 따라 늦어질 수 있습니다.';
+  return '클라우드 통계는 약 30분마다 동기화됩니다.';
+}

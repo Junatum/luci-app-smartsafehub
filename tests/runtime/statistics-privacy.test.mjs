@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { needsStatisticsConsent, statisticsPrivacyDraft, supportsStatisticsPrivacy, STATISTICS_DISCLOSURE_VERSION, canEditStatisticsClients, statisticsClientScopeKey, toggleStatisticsClient, MAX_STATISTICS_CLIENTS } from '../../frontend/src/utils/statisticsPrivacy.ts';
+import { needsStatisticsConsent, statisticsPrivacyDraft, supportsStatisticsPrivacy, STATISTICS_DISCLOSURE_VERSION, canEditStatisticsClients, statisticsClientScopeKey, toggleStatisticsClient, MAX_STATISTICS_CLIENTS, statisticsUploadTiming } from '../../frontend/src/utils/statisticsPrivacy.ts';
 
 const version = STATISTICS_DISCLOSURE_VERSION;
 const client = '00:11:22:33:44:55';
@@ -99,4 +99,16 @@ test('scope comparison ignores order and polling transitions but detects consent
   for (const change of [{ cloudClients: [client] }, { cloudNamesEnabled: true }, { cloudEnabled: false }, { cloudSyncStatus: 'reconsent' }, { privacyPolicyVersion: version + 1 }]) {
     assert.notEqual(statisticsClientScopeKey({ ...active, ...change }), key);
   }
+});
+
+
+test('upload timing distinguishes consent wait, first eligible hour, normal cadence and overdue estimates', () => {
+  const active = state({ consentVersion: version, enabled: true, cloudEnabled: true, cloudSyncStatus: 'synced' });
+  assert.equal(statisticsUploadTiming(state(), 1000), '');
+  assert.match(statisticsUploadTiming({ ...active, cloudSyncStatus: 'pending' }, 1000), /서버 동의 확인/);
+  assert.match(statisticsUploadTiming({ ...active, cloudFirstBucketAt: 3600 }, 1000), /이후 수집분/);
+  assert.match(statisticsUploadTiming({ ...active, cloudFirstBucketAt: 3600 }, 3601), /전송 대기/);
+  assert.match(statisticsUploadTiming({ ...active, cloudLastUploadAt: 3600, cloudNextUploadAt: 5400 }, 4000), /다음 전송 예상/);
+  assert.match(statisticsUploadTiming({ ...active, cloudLastUploadAt: 3600, cloudNextUploadAt: 5400 }, 5500), /전송 대기/);
+  assert.match(statisticsUploadTiming(active, 1000), /약 30분/);
 });
