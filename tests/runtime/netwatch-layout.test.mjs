@@ -63,7 +63,7 @@ test('Network Watch는 수집기에서 선별한 위험 기기를 우선 보여�
   assert.match(page, /case 'watch': return 3/);
   assert.match(page, /\.slice\(0, 12\)/);
   assert.match(page, /hidden overflow-x-auto lg:block/);
-  assert.match(page, /grid gap-3 lg:hidden/);
+  assert.match(page, /grid min-w-0 divide-y divide-slate-200 lg:hidden/);
   assert.match(page, /visibleDevices\.map\(device =>/);
   assert.match(page, /<TrafficMetric name="외부 연결"/);
   assert.match(page, /<TrafficMetric name="외부 목적지"/);

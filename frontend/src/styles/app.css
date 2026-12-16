@@ -3273,3 +3273,108 @@
 }
 .ssh-smart-home .ssh-home-version-action:hover { text-decoration: underline; }
 .ssh-smart-home .ssh-home-version-action:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 3px; }
+
+/* Flat information layouts: use the available card width, not the viewport. */
+.ssh-resource-card {
+  container: ssh-resource / inline-size;
+}
+
+.ssh-resource-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-resource-grid > .ssh-resource-metric {
+  padding-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.ssh-resource-grid > .ssh-resource-metric + .ssh-resource-metric {
+  border-top-width: 1px;
+}
+
+.ssh-resource-disk-detail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+@container ssh-resource (min-width: 300px) {
+  .ssh-resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssh-resource-grid > .ssh-resource-metric:nth-child(2) {
+    border-top-width: 0;
+  }
+
+  .ssh-resource-disk-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+@container ssh-resource (min-width: 800px) {
+  .ssh-resource-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ssh-resource-grid > .ssh-resource-metric:nth-child(n + 2) {
+    border-top-width: 0;
+  }
+}
+
+.ssh-diagnostic-privacy-card {
+  container: ssh-diagnostic / inline-size;
+}
+
+.ssh-diagnostic-privacy {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-diagnostic-private {
+  border-top-width: 1px;
+  padding-top: 1rem;
+}
+
+@container ssh-diagnostic (min-width: 400px) {
+  .ssh-diagnostic-privacy {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssh-diagnostic-private {
+    border-top-width: 0;
+    border-left-width: 1px;
+    padding-top: 0;
+    padding-left: 1rem;
+  }
+}
+
+.ssh-cloud-detail-card {
+  container: ssh-cloud / inline-size;
+}
+
+.ssh-cloud-detail-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container ssh-cloud (min-width: 640px) {
+  .ssh-cloud-detail-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ssh-netwatch-mobile [class~='whitespace-nowrap'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ssh-pair-action {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 639px) {
+  .ssh-flat-settings-card {
+    padding: 1rem;
+  }
+}

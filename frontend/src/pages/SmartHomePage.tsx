@@ -923,16 +923,16 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                 </div>
               </details>
             </div>
-            {activePair ? <div aria-label="전구 자동 연결 설정" class="mt-4 space-y-3 rounded-xl border border-teal-200 bg-white p-4">
-              <h4 class="m-0 text-sm font-extrabold text-slate-900">{device.name} 연결 설정</h4>
+            {activePair ? <div aria-label="전구 자동 연결 설정" class="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
+              <h4 class="m-0 break-words text-sm font-extrabold text-slate-900">{device.name} 연결 설정</h4>
               <p class="m-0 text-xs leading-5 text-slate-600">공유기가 필요한 설정을 전구에 자동으로 전달합니다. 보통 별도 입력이 필요하지 않습니다.</p>
-              <button class="text-left text-xs font-bold text-teal-800 underline" type="button" onClick={() => setPairOptionsVisible(!pairOptionsVisible)}>
+              <button class="min-h-11 text-left text-xs font-bold text-teal-800 underline" type="button" onClick={() => setPairOptionsVisible(!pairOptionsVisible)}>
                 {pairOptionsVisible ? '추가 연결 옵션 닫기' : '연결이 안 되나요? 비밀번호·기존 연결 옵션'}
               </button>
-              {pairOptionsVisible ? <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+              {pairOptionsVisible ? <div class="min-w-0 space-y-3 border-t border-slate-200 pt-3">
                 <div>
                   <label class="block text-xs font-bold text-slate-700" for="jarbis-admin-password">전구 웹 관리자 비밀번호 (설정한 경우에만)</label>
-                  <input id="jarbis-admin-password" class="mt-2 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  <input id="jarbis-admin-password" class="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                     type="password" autoComplete="off" value={adminPassword}
                     onInput={event => setAdminPassword(event.currentTarget.value)} placeholder="설정하지 않았다면 비워두세요" />
                   <p class="mt-2 mb-0 text-xs leading-5 text-slate-600">이 비밀번호는 <strong>전구의 Tasmota 관리 화면 → Configuration → Configure Other → Web Admin Password</strong>에서 설정합니다. 공유기 로그인 비밀번호나 MQTT 비밀번호가 아닙니다.</p>
@@ -944,10 +944,10 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                 </label>
                 <p class="m-0 text-xs text-amber-800">전구 설정은 암호화되지 않은 Tasmota HTTP를 통해 전달됩니다. 신뢰할 수 있는 내부 네트워크에서만 사용하세요. 비밀번호는 저장하지 않습니다.</p>
               </div> : null}
-              <div class="flex flex-wrap gap-2">
-                <button class={primaryButton} type="button" disabled={!!busy || !ready}
+              <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                <button class={`${primaryButton} ssh-pair-action w-full sm:w-auto`} type="button" disabled={!!busy || !ready}
                   onClick={() => void retryPair()}>{busy.startsWith('pair:') ? '전구 연결 중…' : '자동 연결 시작'}</button>
-                <button class={secondaryButton} type="button" disabled={!!busy} onClick={closePair}>취소</button>
+                <button class={`${secondaryButton} ssh-pair-action w-full sm:w-auto`} type="button" disabled={!!busy} onClick={closePair}>취소</button>
               </div>
             </div> : null}
           </article>;
