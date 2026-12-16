@@ -44,6 +44,11 @@ grep -Fq 'devices,' "$API" || \
   fail 'statistics API must expose normalized per-device statistics'
 grep -Fq '<SafeShieldDeviceStatisticsList' "$PANEL" || \
   fail 'statistics panel must render the per-device statistics list'
+grep -Fq 'class="mt-6 border-t border-slate-200 pt-5"' "$DEVICE_LIST" || fail 'device statistics must use a flat section'
+grep -Fq 'class="mt-4 divide-y divide-slate-200"' "$DEVICE_LIST" || fail 'device statistics must use row dividers'
+grep -Fq 'class="grid min-w-0 gap-3 py-4' "$DEVICE_LIST" || fail 'device statistics rows must remain flat and shrinkable'
+grep -Fq 'device.queries' "$DEVICE_LIST" || fail 'device statistics must retain DNS request counts'
+grep -Fq 'blockRate(device.queries, device.blocked)' "$DEVICE_LIST" || fail 'device statistics must retain block rates'
 grep -Fq '기기별 통계' "$DEVICE_LIST" || \
   fail 'device statistics list must label the per-device section'
 grep -Fq 'DHCP 식별' "$DEVICE_LIST" || \
