@@ -109,8 +109,8 @@ check('sizes) mkdir -p "$RUNTIME"; sizes;;' in manager and 'installed_size_bytes
       'optional sizes command must report app APK totals without modifying status')
 check('apps-size-diag' not in manager and 'diagnostic=' not in manager,
       'optional size checks must not create the retired diagnostics TSV')
-check('rm -f /tmp/smartsafehub/apps-size-diagnostics.tsv' in package,
-      'package upgrade must clean up the retired runtime diagnostic file')
+check('rm -f /tmp/smartsafehub/apps-size-diagnostics.tsv' not in package,
+      'package upgrade must not repeatedly clean up the retired runtime diagnostic file')
 check('app_bytes=' not in manager and 'set --' not in manager.split('sizes() {')[0].split('status() {')[1],
       'status must not invoke optional size processing')
 check('sizeLabel !== null' in page and '설치 용량 약 {sizeLabel}' in page,
@@ -130,7 +130,7 @@ check('installedVersion?: string | null' in (root / 'frontend/src/types/apps.ts'
 check('installed_release="$(installed_version "$primary_package" || :)"' in manager and
       '"$update_ready" "$installed_release"' in manager,
       'current APK version must originate from installed package metadata')
-check('installedVersion: length(fields) >= 7' in backend and
+check("installedVersion: fields[1] == '1' &&" in backend and
       'match(fields[6]' in backend,
       'RPC parser must validate installed APK version')
 check('설치 v${installedVersion}' in page and '제공 v{app.version}' in page,

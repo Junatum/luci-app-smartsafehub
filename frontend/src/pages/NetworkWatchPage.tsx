@@ -31,20 +31,6 @@ function observedState(device: NetwatchDevice, data: NetwatchStatus): { label: s
   }
 }
 
-/** Match the collector's risk-first order; older firmware may send an unsorted top-12. */
-function sortObservedDevices(devices: NetwatchDevice[]): NetwatchDevice[] {
-  const rank = (state: NetwatchDevice['state']): number => {
-    switch (state) {
-      case 'anomaly': return 4;
-      case 'watch': return 3;
-      case 'learning': return 2;
-      default: return 1;
-    }
-  };
-  return [...devices].sort((a, b) => rank(b.state) - rank(a.state)
-    || b.connections - a.connections || b.destinations - a.destinations || a.ip.localeCompare(b.ip)).slice(0, 12);
-}
-
 /** The bar compares a count with a learned statistical upper limit, not a security score. */
 function TrafficMetric({ value, limit, name, limited = false }: { value: number; limit?: number | null; name: string; limited?: boolean }) {
   const threshold = typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : null;
@@ -129,7 +115,7 @@ export function NetworkWatchPage({ data, error, loading, onRetry, onSetEnabled, 
     }
   }
   const warnings = recentWarnings(activity);
-  const visibleDevices = sortObservedDevices(data?.devices ?? []);
+  const visibleDevices = (data?.devices ?? []).slice(0, 12);
   const learningCountsAvailable = data?.phase === 'ready' && !data.limited
     && typeof data.trainingReadyDevices === 'number' && Number.isInteger(data.trainingReadyDevices) && data.trainingReadyDevices >= 0
     && typeof data.trainingLearningDevices === 'number' && Number.isInteger(data.trainingLearningDevices) && data.trainingLearningDevices >= 0

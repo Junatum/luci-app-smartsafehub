@@ -275,8 +275,9 @@ grep -Fq 'list "$RPC_OBJECT"' "$rpcd_reconcile" ||
 	fail 'rpcd reconcile helper must verify the smartsafehub ubus object after reload'
 grep -Fq '"$RPCD_INIT" restart' "$rpcd_reconcile" ||
 	fail 'rpcd reconcile helper must restart rpcd when reload leaves the core object unavailable'
-printf '%s\n' "$postinst_block" | grep -Fq 'uci -q delete smartsafehub.firmware.check_enabled' ||
-	fail 'package postinst must remove the obsolete firmware check_enabled option on existing installs'
+if printf '%s\n' "$postinst_block" | grep -Eq 'uci -q (delete|set|commit) smartsafehub|apps-launcher-icons|apps-size-diagnostics'; then
+	fail 'postinst must not replay obsolete migrations or commit pending user settings'
+fi
 if printf '%s\n' "$postinst_block" | grep -Fq 'smartsafehub.updates.check_enabled'; then
 	fail 'package postinst must not remove the management software check_enabled option'
 fi

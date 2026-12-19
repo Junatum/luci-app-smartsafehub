@@ -111,7 +111,7 @@ export const demoApps: AppsCatalog = {
 };
 
 export const demoAppsStatus: AppsInstallStatus = {
-  job: { phase: 'idle', action: '', appId: '', code: 'NONE' },
+  job: { phase: 'idle', operationId: '', action: '', appId: '', code: 'NONE' },
   installed: {
     jarbis: {
       installed: true,
@@ -386,8 +386,8 @@ export const demoNetwatch: NetwatchStatus = {
   totalConnections: 54, totalDevices: 3, alert: null,
   trainingDays: 9, trainingTargetDays: 14, trainingReadyDevices: 2, trainingLearningDevices: 1, trainingStableDevices: 0,
   devices: [
+    { ip: '192.0.2.103', connections: 7, destinations: 3, trainingDays: 3, baselineConnections: null, baselineDestinations: null, state: 'learning' },
     { ip: '192.0.2.101', connections: 28, destinations: 14, trainingDays: 9, baselineConnections: 80, baselineDestinations: 24, state: 'normal' },
     { ip: '192.0.2.102', connections: 19, destinations: 11, trainingDays: 9, baselineConnections: 80, baselineDestinations: 20, state: 'normal' },
-    { ip: '192.0.2.103', connections: 7, destinations: 3, trainingDays: 3, baselineConnections: null, baselineDestinations: null, state: 'learning' },
   ],
 };

@@ -45,8 +45,9 @@ fi
 
 grep -Fq "const ACTIVITY_HISTORY_FILE = '/tmp/smartsafehub/activity-history.jsonl';" "$ACTIVITY_RPC" || \
 	fail 'RPC must read the dedicated volatile local history'
-grep -Fq "const LEGACY_EVENTS_FILE = '/tmp/smartsafehub/events.jsonl';" "$ACTIVITY_RPC" || \
-	fail 'RPC must retain an r8 outbox fallback during upgrade'
+if grep -Fq '/tmp/smartsafehub/events.jsonl' "$ACTIVITY_RPC"; then
+	fail 'local activity must never read the Cloud outbox'
+fi
 grep -Fq "scope: 'current_boot'" "$ACTIVITY_RPC" || \
 	fail 'RPC must describe the local history as current-boot scope'
 grep -Fq 'volatile: true' "$ACTIVITY_RPC" || \
