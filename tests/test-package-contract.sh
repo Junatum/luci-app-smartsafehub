@@ -204,27 +204,31 @@ safeshield_min_version="$(sed -n 's/^LUCI_EXTRA_DEPENDS:=safeshield (>=\([^)]*\)
 grep -Fq "safeshield (>= $safeshield_min_version)" "$README" || \
 	fail "README safeshield dependency must match Makefile minimum version ($safeshield_min_version)"
 
-awk '
-	/^define Package\/luci-app-smartsafehub\/conffiles$/ { in_block = 1; next }
-	in_block && /^endef$/ { exit }
-	in_block && $0 == "/etc/config/smartsafehub" { found = 1 }
-	END { exit(found ? 0 : 1) }
-' "$MAKEFILE" || fail '/etc/config/smartsafehub must be declared as a conffile'
+pkg_name="$(make_value PKG_NAME)"
+[ "$pkg_name" = 'luci-app-smartsafehub' ] || fail 'unexpected PKG_NAME'
 
-preinst_block="$(awk '
-	/^define Package\/luci-app-smartsafehub\/preinst$/ { in_block = 1 }
-	in_block { print }
-	in_block && /^endef$/ { exit }
-' "$MAKEFILE")"
+package_block() {
+	awk -v name="$pkg_name" -v section="$1" '
+		$1 == "define" && NF == 2 &&
+			($2 == "Package/$(PKG_NAME)/" section || $2 == "Package/" name "/" section) {
+			in_block = 1
+			next
+		}
+		in_block && $1 == "endef" { printf "%s", body; exit }
+		in_block && $1 == "define" { exit }
+		in_block { body = body $0 "\n" }
+	' "$MAKEFILE"
+}
+
+package_block conffiles | grep -Fxq '/etc/config/smartsafehub' ||
+	fail '/etc/config/smartsafehub must be declared as a conffile'
+
+preinst_block="$(package_block preinst)"
 [ -n "$preinst_block" ] || fail 'package preinst hook is missing'
 printf '%s\n' "$preinst_block" | grep -Fq '[ -z "$${IPKG_INSTROOT}" ]' ||
-	fail 'package preinst must limit legacy event-daemon migration to runtime installation'
+	fail 'package preinst must limit the reset policy check to runtime installation'
 
-postinst_block="$(awk '
-	/^define Package\/luci-app-smartsafehub\/postinst$/ { in_block = 1 }
-	in_block { print }
-	in_block && /^endef$/ { exit }
-' "$MAKEFILE")"
+postinst_block="$(package_block postinst)"
 [ -n "$postinst_block" ] || fail 'package postinst hook is missing'
 printf '%s\n' "$postinst_block" | grep -Fq '[ -z "$${IPKG_INSTROOT}" ]' ||
 	fail 'package postinst must limit service enable to runtime installation'
@@ -293,11 +297,7 @@ fi
 printf '%s\n' "$postinst_block" | grep -Fq '/bin/sh /usr/libexec/smartsafehub-root-entry --install --reconcile' ||
 	fail 'package postinst must register the SmartSafeHub exact-root uHTTPd rewrite at runtime via /bin/sh'
 
-prerm_block="$(awk '
-	/^define Package\/luci-app-smartsafehub\/prerm$/ { in_block = 1 }
-	in_block { print }
-	in_block && /^endef$/ { exit }
-' "$MAKEFILE")"
+prerm_block="$(package_block prerm)"
 [ -n "$prerm_block" ] || fail 'package prerm hook is missing'
 printf '%s\n' "$prerm_block" | grep -Fq '[ -z "$${IPKG_INSTROOT}" ]' ||
 	fail 'package prerm must limit uHTTPd cleanup to runtime removal'
