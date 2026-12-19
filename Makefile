@@ -20,13 +20,13 @@ LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-ubus +ucode-mod-fs +u
 LUCI_EXTRA_DEPENDS:=safeshield (>=0.3.28)
 LUCI_PKGARCH:=all
 
-define Package/luci-app-smartsafehub/conffiles
+define Package/$(PKG_NAME)/conffiles
 /etc/config/smartsafehub
 /etc/smartsafehub/device-credential.json
 /etc/smartsafehub/recommended-rules.state
 endef
 
-define Package/luci-app-smartsafehub/preinst
+define Package/$(PKG_NAME)/preinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	# SmartSafeHub Reset Policy v1 requires the firmware build to remove the
@@ -42,7 +42,7 @@ fi
 exit 0
 endef
 
-define Package/luci-app-smartsafehub/postinst
+define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	mkdir -p /tmp/smartsafehub
@@ -106,7 +106,7 @@ fi
 exit 0
 endef
 
-define Package/luci-app-smartsafehub/prerm
+define Package/$(PKG_NAME)/prerm
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	if [ -f /usr/libexec/smartsafehub-root-entry ]; then
