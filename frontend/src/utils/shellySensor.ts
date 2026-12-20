@@ -34,3 +34,16 @@ export function hasRecentSensorMqttReading(
   return [state.temperatureC, state.humidityPercent, state.batteryPercent].some(value =>
     typeof value === 'number' && Number.isFinite(value));
 }
+
+export function sensorConnectionHint(
+  device: { enabled: boolean; supported: boolean; quickPair: boolean; observed: boolean },
+  wakeNotice: string | null,
+): string | null {
+  if (!device.enabled || !device.supported || !device.quickPair) return null;
+  if (wakeNotice) return wakeNotice;
+  return device.observed ? null : '센서 버튼을 짧게 누른 뒤 다시 연결해 주세요.';
+}
+
+export function isLowSensorBattery(value: number | null | undefined): boolean {
+  return typeof value === 'number' && value >= 0 && value <= 20;
+}

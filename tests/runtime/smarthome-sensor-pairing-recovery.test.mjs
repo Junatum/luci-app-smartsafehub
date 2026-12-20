@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hasRecentSensorMqttReading, isSensorWakeRequired } from '../../frontend/src/utils/shellySensor.ts';
+import { sensorConnectionHint, isLowSensorBattery, hasRecentSensorMqttReading, isSensorWakeRequired } from '../../frontend/src/utils/shellySensor.ts';
 
 const page = readFileSync(new URL('../../frontend/src/pages/SmartHomePage.tsx', import.meta.url), 'utf8');
 const id = 'shelly_shellyhtg3_083af2d1329c';
@@ -33,8 +33,22 @@ test('다른 연결 오류와 절전 안내는 구분하며 절전 중인 경우
   assert.equal(isSensorWakeRequired({ code: 'HTTP_CONFIG_FAILED', message: 'failed' }), false);
   assert.equal(isSensorWakeRequired(new Error('센서가 절전 중입니다.')), false);
   assert.equal(isSensorWakeRequired(null), false);
-  assert.match(page, /setSensorNotice\(\{ id, text: '센서가 절전 중이라/);
-  assert.match(page, /sensorNotice && sensors\.some/);
-  assert.match(page, /role="status" aria-live="polite" class="flex items-start gap-2 rounded-xl border border-amber/);
+  assert.match(page, /wakeNotice=\{sensorNotice\?\.id === device.id \? sensorNotice.text : null\}/);
   assert.match(page, /setError\(explanation\)/);
+});
+
+test('절전 안내가 첫 연결 안내를 대체하고 정상 수신 시 사라진다', () => {
+  const device = { enabled: true, supported: true, quickPair: true, observed: false };
+  assert.ok(sensorConnectionHint(device, null));
+  assert.equal(sensorConnectionHint(device, 'wake'), 'wake');
+  assert.equal(sensorConnectionHint({ ...device, observed: true }, 'wake'), 'wake');
+  assert.equal(sensorConnectionHint({ ...device, observed: true }, null), null);
+  for (const key of ['enabled', 'supported', 'quickPair']) {
+    assert.equal(sensorConnectionHint({ ...device, [key]: false }, 'wake'), null);
+  }
+});
+
+test('배터리 잔량은 유효한 0~20%에서만 주의 표시한다', () => {
+  for (const n of [0, 10, 20]) assert.equal(isLowSensorBattery(n), true);
+  for (const n of [-1, 21, 100, NaN, null, undefined]) assert.equal(isLowSensorBattery(n), false);
 });
