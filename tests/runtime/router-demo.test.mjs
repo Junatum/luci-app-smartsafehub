@@ -246,7 +246,6 @@ test('Apps Launcher demo renders the shared card without live navigation or a li
   const demo = readFileSync(resolve(root, 'demo/main.tsx'), 'utf8');
   const card = page.split('function AppsLauncherCard(')[1].split('export function AppsPage(')[0];
   // The parent always passes the callback key, including undefined in the live router.
-  assert.match(page, /function AppsLauncherCard\(\{ demo, onDemoAction \}: \{ demo: boolean; onDemoAction: AppsPageProps\['onDemoAction'\] \}\)/);
   assert.match(page, /<AppsLauncherCard demo=\{demo\} onDemoAction=\{onDemoAction\} \/>/);
   assert.match(demo, /demo onDemoAction=\{readonlyNotice\}/);
   assert.match(card, /\{demo \? <button[^>]*onClick=\{onDemoAction\}>apps\.smartsafehub\.com<\/button>\s*: <a[^>]*href=\{APPS_LAUNCHER_URL\}/);

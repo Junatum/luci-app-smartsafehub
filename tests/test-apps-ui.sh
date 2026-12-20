@@ -168,7 +168,10 @@ check('<AppsCategoryIcon category={tab.id} class="size-4 shrink-0" />' in page,
       'category filter icons must remain compact and not change touch targets')
 check('appsCategoryOf(app.category) === category' in page,
       'icon categorization and filtering must use the same normalization')
-check('aria-label="앱 카테고리"' in page and '>{tab.label}</button>' in page and
+tabs = page.split('aria-label="앱 카테고리"', 1)[1].split('</button>', 1)[0]
+check("tab.id === 'all'" in tabs and '{apps.length}' in tabs and '{filtered.length}' not in tabs,
+      'the All badge must show the total even when search or category filters are active')
+check('aria-pressed={category === tab.id}' in tabs and '{tab.label}' in tabs and
       'inline-flex min-h-10 items-center gap-1.5' in page,
       'filter icons must retain text labels, touch targets and wrapping')
 for catalog_key, category_key in [('network', 'network'), ('security', 'security'),
