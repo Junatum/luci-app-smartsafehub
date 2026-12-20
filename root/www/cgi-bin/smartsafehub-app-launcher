@@ -101,7 +101,7 @@ else
   case "$state" in
    installed)
     path="$launch_path"; status_label='설치됨'
-    if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else action=launch; action_label='실행하기'; fi;;
+    if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else target=' target="_blank"'; action=launch; action_label='실행하기'; fi;;
    uninstalled) target=' target="_blank"'; path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
    unavailable) target=' target="_blank"'; path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
    *) continue;;

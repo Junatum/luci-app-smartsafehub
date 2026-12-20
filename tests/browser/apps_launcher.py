@@ -351,10 +351,21 @@ def main():
                         page.locator('[data-view="recent"]').click()
                         assert page.locator('.app-card:visible').count() == 0
                         page.locator('#reset').click()
-                        # Record a launch without navigating away from the fixture.
+                        # Serve the new tab locally, including its first request.
+                        page.locator('#search').fill('ArcDrop')
                         link = page.locator('[data-id="arcdrop"] .app')
-                        link.evaluate("el => el.addEventListener('click', e => e.preventDefault(), {once:true})")
-                        link.click()
+                        url = link.get_attribute('href')
+                        page.context.route(url, lambda route: route.fulfill(content_type='text/html', body='ArcDrop'))
+                        launcher_url = page.url
+                        with page.context.expect_page(timeout=5000) as opened:
+                            link.locator('.launch').click()
+                        app = opened.value
+                        app.wait_for_url(url)
+                        assert app.evaluate('window.opener === null')
+                        app.close()
+                        assert page.url == launcher_url
+                        assert page.locator('#search').input_value() == 'ArcDrop'
+                        page.locator('#search').fill('')
                         page.locator('[data-view="recent"]').click()
                         assert page.locator('.app-card:visible').count() == 1
                         assert page.locator('[data-id="arcdrop"]').is_visible()
