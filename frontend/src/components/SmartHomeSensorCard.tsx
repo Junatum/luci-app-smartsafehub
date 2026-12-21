@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { AlertIcon, BatteryIcon, ClockIcon, HumidityIcon, ReloadIcon, ThermometerIcon } from './Icons';
+import { AlertIcon, BatteryIcon, PowerIcon, ClockIcon, HumidityIcon, ReloadIcon, ThermometerIcon } from './Icons';
 import { SmartHomeRoomPicker } from './SmartHomeRoomPicker';
 import type { HomeRoom } from '../utils/smartHomeGroups';
 import type { JarbisDevice, JarbisSensorState } from '../types/jarbis';
-import { isLowSensorBattery, sensorConnectionHint, sensorReading, sensorReportLabel } from '../utils/shellySensor';
+import { sensorPower, sensorMqttLabel, sensorConnectionHint, sensorReading, sensorReportLabel } from '../utils/shellySensor';
 
 const secondaryButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed disabled:opacity-50';
 const dangerButton = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:cursor-not-allowed disabled:opacity-50';
@@ -18,6 +18,7 @@ interface Props {
   busy: boolean;
   supported: boolean;
   quickPair: boolean;
+  brokerReady: boolean;
   compact?: boolean;
   roomsSupported?: boolean;
   onRoomChange?: (room: HomeRoom) => void;
@@ -30,15 +31,17 @@ interface Props {
   onRemove: () => void;
 }
 
-export function SmartHomeSensorCard({ device, roomLabel, wakeNotice, onDismissNotice, state, checking, busy, supported, quickPair, compact = false, roomsSupported = false, onRoomChange, featured = false, onMakeFeatured, onManageMenuRef, onConnect, onRefresh, onToggle, onRemove }: Props) {
-  const report = sensorReportLabel(state?.lastSeen, Math.floor(Date.now() / 1000));
+export function SmartHomeSensorCard({ device, roomLabel, wakeNotice, onDismissNotice, state, checking, busy, supported, quickPair, brokerReady, compact = false, roomsSupported = false, onRoomChange, featured = false, onMakeFeatured, onManageMenuRef, onConnect, onRefresh, onToggle, onRemove }: Props) {
+  const now = Math.floor(Date.now() / 1000);
+  const report = sensorReportLabel(state?.lastSeen, now);
   const observed = state?.observed === true && state.id === device.id && !report.label.includes('미확인');
   const stateLabel = !device.enabled ? '사용 중지' : !supported ? 'Jarbis 업데이트 필요' : !observed ? '첫 측정 대기'
     : report.stale ? '오래된 측정값' : '최근 측정값';
   const stateTone = !device.enabled || !supported ? 'inactive' : observed && !report.stale ? 'recent' : 'pending';
 
   const hint = sensorConnectionHint({ enabled: device.enabled, supported, quickPair, observed }, wakeNotice);
-  const lowBattery = observed && isLowSensorBattery(state?.batteryPercent);
+  const power = sensorPower(observed ? state : undefined);
+  const PowerSymbol = observed && state?.externalPower ? PowerIcon : BatteryIcon;
   const refreshButton = <button class={secondaryButton} type="button" disabled={busy || checking || !device.enabled || !supported} onClick={onRefresh}>
     <ReloadIcon class="size-4" />{checking ? '확인 중…' : '측정값 다시 확인'}
   </button>;
@@ -63,14 +66,14 @@ export function SmartHomeSensorCard({ device, roomLabel, wakeNotice, onDismissNo
           <span class="ssh-home-metric-label"><HumidityIcon class="size-3.5 shrink-0" />습도</span>
           <strong class="ssh-home-metric-number">{observed ? sensorReading(state?.humidityPercent, '%', 0, 100) : '—'}</strong>
         </div>
-        <div class="ssh-home-sensor-metric rounded-xl bg-slate-50" data-kind="battery" data-low={lowBattery}>
-          <span class="ssh-home-metric-label"><BatteryIcon class="size-3.5 shrink-0" />{lowBattery ? '배터리 부족' : '배터리'}</span>
-          <strong class="ssh-home-metric-number">{observed ? sensorReading(state?.batteryPercent, '%', 0, 100) : '—'}</strong>
+        <div class="ssh-home-sensor-metric rounded-xl bg-slate-50" data-kind="battery" data-low={power.low}>
+          <span class="ssh-home-metric-label"><PowerSymbol class="size-3.5 shrink-0" />{power.label}</span>
+          <strong class="ssh-home-metric-number">{power.value}</strong>
         </div>
       </div>
-      {observed ? <div class="ssh-home-sensor-last-seen">
-        <ClockIcon class="size-4 shrink-0" />
-        <span>{report.label}</span>
+      {observed || (supported && device.enabled) ? <div class="ssh-home-sensor-last-seen flex-wrap">
+        {observed ? <span class="inline-flex items-center gap-1.5"><ClockIcon class="size-4 shrink-0" />{report.label}</span> : null}
+        {supported && device.enabled ? <span class="font-semibold">{sensorMqttLabel(state, device.id, now, brokerReady)}</span> : null}
       </div> : null}
       {hint ? <div role="status" aria-live="polite" class="ssh-home-sensor-help">
         <AlertIcon class="mt-0.5 size-4 shrink-0 text-amber-700" />

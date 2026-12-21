@@ -12,7 +12,7 @@ import { SmartHomeVersionNotice } from '../components/SmartHomeVersionNotice';
 import { CustomSelect } from '../components/CustomSelect';
 import { SmartHomeRoomPicker } from '../components/SmartHomeRoomPicker';
 import { HOME_ROOMS, homeInventory, homeRoomLabel, nextHomePollBatch, normalizeHomeRoom, type HomeRoom } from '../utils/smartHomeGroups';
-import { hasRecentSensorMqttReading, isSensorWakeRequired } from '../utils/shellySensor';
+import { hasRecentSensorMqttReading, sensorRetryHint } from '../utils/shellySensor';
 import { smartHomeEntry } from '../utils/smartHomeEntry';
 import type { AppsCatalog, AppsInstallStatus } from '../types/apps';
 import type { JarbisCandidate, JarbisCredentials, JarbisDevice, JarbisStatus, JarbisLightState, JarbisSensorState } from '../types/jarbis';
@@ -504,16 +504,15 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
       // cached when available. Read once now, without waking the sensor.
       await refreshSensor(id);
       setMessage(result.observed
-        ? '센서를 연결하고 첫 측정값을 확인했습니다. 이후에는 자동으로 갱신됩니다.'
+        ? '측정값을 확인했습니다. 자동 수신 여부는 센서 카드에서 확인해 주세요.'
         : result.rebootPending
           ? '센서에 연결 정보를 저장했습니다. 센서가 재시작되지 않았다면 버튼을 짧게 눌러 주세요.'
           : '연결 설정을 마쳤습니다. 첫 측정값은 센서가 다음 보고를 보내면 나타납니다.');
       await refresh();
     } catch (cause) {
-      // WAKE_REQUIRED describes a sleeping sensor's HTTP API. It must not
-      // remain a red error after the independent MQTT listener received data.
-      // Recheck the backend cache once to handle the pairing/polling race.
-      if (isSensorWakeRequired(cause)) {
+      // A concurrent MQTT report can resolve a transient HTTP failure.
+      const retryHint = sensorRetryHint(cause);
+      if (retryHint) {
         try {
           const reading = await getJarbisSensorState(id, 'normal');
           if (reading.id === id) {
@@ -525,7 +524,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
             }
           }
         } catch { /* The sensor state can be temporarily unavailable. */ }
-        setSensorNotice({ id, text: '센서가 절전 중입니다. 센서 버튼을 짧게 누른 뒤 다시 연결해 주세요.' });
+        setSensorNotice({ id, text: retryHint });
         return;
       }
       const explanation = errorMessage(cause);
@@ -734,7 +733,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
             wakeNotice={sensorNotice?.id === device.id ? sensorNotice.text : null}
             onDismissNotice={() => setSensorNotice(null)}
             state={sensorStates[device.id]} checking={Boolean(checkingSensors[device.id])}
-            busy={Boolean(busy)} supported={supportsShelly} quickPair={supportsShellyQuickPair}
+            busy={Boolean(busy)} brokerReady={ready} supported={supportsShelly} quickPair={supportsShellyQuickPair}
             compact={compact} roomsSupported={supportsRooms} onRoomChange={room => void changeRoom(device, room)}
             featured={featuredSensorId === device.id}
             {...(onFeaturedSensorChange ? { onMakeFeatured: () => void setFeatured(device) } : {})}
