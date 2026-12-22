@@ -76,8 +76,15 @@ case "$board" in
 		code=iptime-ax3000q; product_id=ax3000q
 		# Factory installs observed before and after OEM restore use IDs 3 and 0.
 		# Select once for both mount tables, q_layout and allocation.
+		q_base="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0"
 		data_id=3
-		if [ -d "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0_0" ]; then data_id=0; fi
+		if [ -d "${q_base}_0" ]; then
+			case "$(cat "${q_base}_0/name" 2>/dev/null)" in
+				rootfs_data) data_id=0 ;;
+				kernel) data_id=2 ;;
+				*) data_id=invalid ;;
+			esac
+		fi
 		;;
 	iptime,ax3000se) code=iptime-ax3000se ;;
 	*) unavailable ;;
@@ -126,13 +133,13 @@ ram_mounts() {
  $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/tmp/root/upper") && has($4,"workdir=/tmp/root/work")) root=1}
  END {exit !(r==1 && t==1 && o==0 && nroot==1 && rom && ram && root)}' "$1"
 }
-# The AX3000Q Factory image uses a single kernel/rootfs pair at IDs 1 and 2.
+# Match complete layouts only. Never mix Factory and Sysupgrade volume IDs.
 q_volume() {
  local expected
- case "$2" in
-  1) expected=kernel ;;
-  2) expected=rootfs ;;
-  "$data_id") expected=rootfs_data ;;
+ case "$data_id:$2" in
+  3:1|0:1|2:0) expected=kernel ;;
+  3:2|0:2|2:1) expected=rootfs ;;
+  3:3|0:0|2:2) expected=rootfs_data ;;
   *) return 1 ;;
  esac
  [ "$(cat "$1/name" 2>/dev/null)" = "$expected" ] &&

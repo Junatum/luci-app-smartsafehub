@@ -44,7 +44,7 @@ function installBootstrap(sessionId: string, host: HTMLElement): void {
     sessionId,
     rpcUrl: luciUrl('/admin/ubus'),
     assetBase: host.dataset.assetBase ?? '/luci-static/smartsafehub/',
-    assetVersion: host.dataset.assetVersion ?? '1.0.0-r4',
+    assetVersion: host.dataset.assetVersion ?? '1.0.0-r5',
     locale: document.documentElement.lang || 'ko',
   });
 }

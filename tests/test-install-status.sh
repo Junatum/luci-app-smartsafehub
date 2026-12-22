@@ -157,6 +157,32 @@ STUB
   expect '200 OK' '.storage=="invalid" and .allocation==null'
   printf '0\n' > "${b}_0/$flag"
  done
+ # Simulate NAND recreation with kernel/rootfs/data at 0/1/2. Sizes may vary.
+ (
+  mv "${b}_0" "$TMP/data"
+  mv "${b}_1" "${b}_0"
+  mv "${b}_2" "${b}_1"
+  mv "$TMP/data" "${b}_2"
+  printf '767\n' > "${b}_2/reserved_ebs"
+  printf '0\n' > "$b/avail_eraseblocks"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  cp "$TMP/mounts" "$TMP/q-mounts"
+  cp "$TMP/mounts" "$TMP/q-init"
+  expect '200 OK' '.storage=="persistent" and .allocation==null'
+  sed 's/ubi0_0/ubi0_2/;s/28440/87000/' "$TMP/df-zero" > "$TMP/bin/df"
+  expect '200 OK' '.storage=="persistent" and .allocation=={overlay_lebs:767,available_lebs:0,overlay_total_kib:87000}'
+  (export QUERY_STRING=schema=5; expect '200 OK' '.storage=="persistent" and (has("allocation")|not)')
+  cp -R "${b}_2" "${b}_3"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  mv "${b}_3" "$TMP/extra-data"
+  printf '1\n' > "${b}_2/upd_marker"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf '0\n' > "${b}_2/upd_marker"
+  printf 'kernel\n' > "${b}_1/name"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf 'rootfs\n' > "${b}_0/name"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+ )
  printf 'rootfs\n' > "${b}_0/name"
  expect '200 OK' '.storage=="invalid" and .allocation==null'
  (export QUERY_STRING=schema=2; expect '503 Service Unavailable' '.error=="unavailable"')
