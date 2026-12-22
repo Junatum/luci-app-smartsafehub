@@ -266,7 +266,7 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
-  It 'CHANGELOG 릴리즈 사이 빈 줄 두 개를 검증한다'
+  It 'CHANGELOG 릴리즈 사이 빈 줄 규칙를 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-changelog-spacing.sh"
     The status should be success
     The output should start with 'PASS:'

@@ -98,6 +98,52 @@ export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/active.json"
 export SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH="$TMP/fw-env-config-path"
 cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and .bootloader_mac=="b0:38:6c:02:35:48" and .lan_mac=="b0:38:6c:02:35:4b" and .overlay_metadata=="matches"')
+# Isolate Q fixtures from SM, including both mount namespaces and product ID.
+(
+ export QUERY_STRING=schema=6 PRODUCT_ID=ax3000q
+ export SMARTSAFEHUB_INSTALL_BOARD_FILE="$TMP/q-board" SMARTSAFEHUB_INSTALL_ROM_FILE="$TMP/q-rom"
+ export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/q-active" SMARTSAFEHUB_INSTALL_SYS="$TMP/q-sys"
+ export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/q-mounts" SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/q-init"
+ printf '%s\n' iptime,ax3000q > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
+ write_metadata "$valid"
+ expect '503 Service Unavailable' '.error=="unavailable"'
+ write_metadata '{"schema":1,"device_code":"iptime-ax3000q","build_id":"20261222T064558Z-252b729f6060"}'
+ cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+ cp -R "$TMP/sys" "$TMP/q-sys"
+ mv "$TMP/q-sys/mtd/mtd7" "$TMP/q-sys/mtd/mtd4"
+ b="$TMP/q-sys/ubi/ubi0"
+ printf '4\n' > "$b/mtd_num"
+ printf '502\n' > "$b/avail_eraseblocks"
+ printf '880\n' > "$b/total_eraseblocks"
+ for row in 1:kernel:36 2:rootfs:52 3:rootfs_data:265; do
+  d="${b}_${row%%:*}"; fields="${row#*:}"
+  mkdir -p "$d"
+  printf '%s\n' "${fields%:*}" > "$d/name"
+  printf '%s\n' "${fields#*:}" > "$d/reserved_ebs"
+  printf 'dynamic\n' > "$d/type"
+  printf '0\n' > "$d/corrupted"; printf '0\n' > "$d/upd_marker"
+ done
+ sed 's/ubi0_2/ubi0_3/' "$TMP/mounts" > "$TMP/q-mounts"
+ cp "$TMP/q-mounts" "$TMP/q-init"
+ cat > "$TMP/bin/df" <<'STUB'
+#!/bin/sh
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/ubi0_3 28440 60 26931 0%% /overlay\n'
+STUB
+ chmod +x "$TMP/bin/df"
+ expect '200 OK' '.schema==6 and .device_code=="iptime-ax3000q" and .storage=="persistent" and .overlay_metadata=="matches" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
+ (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and (has("allocation")|not)')
+ python3 "$ROOT_DIR/tools/check_cgi_http.py" install-q "$CGI"
+ (export PRODUCT_ID=ax3ksm; expect '503 Service Unavailable' '.error=="unavailable"')
+ (export ENV_WARN=1; expect '503 Service Unavailable' '.error=="unavailable"')
+ (export SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/mounts"; expect '200 OK' '.storage=="invalid" and .allocation==null')
+ printf '1\n' > "${b}_1/corrupted"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ printf '0\n' > "${b}_1/corrupted"
+ printf 'rootfs\n' > "${b}_3/name"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ (export QUERY_STRING=schema=2; expect '503 Service Unavailable' '.error=="unavailable"')
+ rm "$TMP/bin/df"
+)
 # Schema 6 is read-only and leaves legacy schema 5 response unchanged.
 (
  for entry in 0:kernel:36 1:rootfs:52 3:kernel2:31 4:rootfs2:32; do
