@@ -72,7 +72,13 @@ data_id=2
 product_id=
 case "$board" in
 	iptime,ax3000sm) code=iptime-ax3000sm; product_id=ax3ksm ;;
-	iptime,ax3000q) code=iptime-ax3000q; product_id=ax3000q; data_id=3 ;;
+	iptime,ax3000q)
+		code=iptime-ax3000q; product_id=ax3000q
+		# Factory installs observed before and after OEM restore use IDs 3 and 0.
+		# Select once for both mount tables, q_layout and allocation.
+		data_id=3
+		if [ -d "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0_0" ]; then data_id=0; fi
+		;;
 	iptime,ax3000se) code=iptime-ax3000se ;;
 	*) unavailable ;;
 esac
@@ -126,7 +132,7 @@ q_volume() {
  case "$2" in
   1) expected=kernel ;;
   2) expected=rootfs ;;
-  3) expected=rootfs_data ;;
+  "$data_id") expected=rootfs_data ;;
   *) return 1 ;;
  esac
  [ "$(cat "$1/name" 2>/dev/null)" = "$expected" ] &&

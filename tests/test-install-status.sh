@@ -139,7 +139,25 @@ STUB
  printf '1\n' > "${b}_1/corrupted"
  expect '200 OK' '.storage=="invalid" and .allocation==null'
  printf '0\n' > "${b}_1/corrupted"
- printf 'rootfs\n' > "${b}_3/name"
+ # Reinstall after OEM restore. Reject duplicate data IDs and stale mount/df sources.
+ cp -R "${b}_3" "${b}_0"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ mv "${b}_3" "$TMP/q-old"
+ sed 's/ubi0_2/ubi0_0/' "$TMP/mounts" > "$TMP/q-mounts"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ cp "$TMP/q-mounts" "$TMP/q-init"
+ expect '200 OK' '.storage=="persistent" and .allocation==null'
+ sed 's/ubi0_3/ubi0_0/;s/28467/28440/' "$TMP/bin/df" > "$TMP/df-zero"
+ cp "$TMP/df-zero" "$TMP/bin/df"
+ chmod +x "$TMP/bin/df"
+ expect '200 OK' '.schema==6 and .storage=="persistent" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
+ (export QUERY_STRING=schema=5; expect '200 OK' '.storage=="persistent" and (has("allocation")|not)')
+ for flag in corrupted upd_marker; do
+  printf '1\n' > "${b}_0/$flag"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf '0\n' > "${b}_0/$flag"
+ done
+ printf 'rootfs\n' > "${b}_0/name"
  expect '200 OK' '.storage=="invalid" and .allocation==null'
  (export QUERY_STRING=schema=2; expect '503 Service Unavailable' '.error=="unavailable"')
  rm "$TMP/bin/df"

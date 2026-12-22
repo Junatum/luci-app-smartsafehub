@@ -47,6 +47,6 @@ GET http://192.168.1.1/cgi-bin/smartsafehub-install-status?schema=4
 ## AX3000Q 시험 설치
 
 1.0.0-r3부터 보드 iptime,ax3000q와 ROM iptime-ax3000q 및 U-Boot product_id ax3000q를 대조한다.
-UBI 1, 2, 3은 각각 kernel, rootfs, rootfs_data여야 한다. 두 마운트 표와 볼륨 상태를 확인하며 AX3000SM의 factory_pending 판정을 적용하지 않는다.
+1.0.0-r4부터 UBI 1은 kernel, 2는 rootfs이며 rootfs_data는 3 또는 0 중 하나만 허용한다. 세 볼륨의 이름과 타입, 손상 여부, 갱신 상태를 검사한다. 두 마운트 표와 볼륨 상태를 확인하며 AX3000SM의 factory_pending 판정을 적용하지 않는다.
 schema 6의 용량 정보는 조회 전용이다. 저장공간 재할당 및 제조사 복원을 허용하지 않는다.
 기존 장치에서 패키지만 갱신하면 ROM의 CGI는 바뀌지 않으므로 새 펌웨어에 포함해 검증한다.
