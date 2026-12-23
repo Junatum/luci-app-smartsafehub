@@ -10,6 +10,13 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 IDENTITY_CGI="$ROOT_DIR/root/www/cgi-bin/smartsafehub-install-identity"
 [ -x "$IDENTITY_CGI" ] || fail 'identity CGI must be executable'
 grep -Fxq 'exec /rom/www/cgi-bin/smartsafehub-install-status' "$IDENTITY_CGI" || fail 'identity CGI must execute the ROM version'
+# ax3000q_v1: the firmware build and released Installers pin these bytes. See docs/INSTALLER.md.
+for pin in \
+	"$IDENTITY_CGI 393a2e2dd1a6ddea2bd32325d66a49c7c32cc20f2ffd89c078a5f0e2a2605062" \
+	"$CGI a24581ef3f1371682dc4a5001f0be308642067f30271ded69d8181efefd9c934"; do
+	file="${pin% *}"
+	[ "$(sha256sum "$file" | cut -d ' ' -f 1)" = "${pin##* }" ] || fail "AX3000Q ROM contract changed: ${file##*/}"
+done
 QUERY_STRING=schema=4 "$IDENTITY_CGI" | grep -q '400 Bad Request' || fail 'identity CGI must reject legacy query'
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/ubus" <<'STUB'

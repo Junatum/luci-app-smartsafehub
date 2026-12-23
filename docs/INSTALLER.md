@@ -44,10 +44,22 @@ GET http://192.168.1.1/cgi-bin/smartsafehub-install-status?schema=4
 
 복구 공개키: `GET /cgi-bin/smartsafehub-recovery-key?schema=1`만 허용한다. 기존 LAN1/소스 IP/Host/ROM/비밀번호/공개키 검증과 인증·쿠키 거부 정책은 유지한다.
 
-## AX3000Q 시험 설치
+## AX3000Q 설치
 
-1.0.0-r3부터 보드 iptime,ax3000q와 ROM iptime-ax3000q 및 U-Boot product_id ax3000q를 대조한다.
-1.0.0-r4부터 UBI 1은 kernel, 2는 rootfs이며 rootfs_data는 3 또는 0 중 하나만 허용한다. 세 볼륨의 이름과 타입, 손상 여부, 갱신 상태를 검사한다. 두 마운트 표와 볼륨 상태를 확인하며 AX3000SM의 factory_pending 판정을 적용하지 않는다.
-1.0.0-r5는 Sysupgrade 예상 배치인 kernel 0, rootfs 1, rootfs_data 2도 하나의 세트로 검사한다. 다른 순열과 추가 볼륨은 거부한다. 이 배치는 모의 검증 단계다. 미할당 0 LEB도 유효한 관측값이며 순정 복원 가능 여부를 의미하지 않는다.
-schema 6의 용량 정보는 조회 전용이다. 저장공간 재할당 및 제조사 복원을 허용하지 않는다.
-기존 장치에서 패키지만 갱신하면 ROM의 CGI는 바뀌지 않으므로 새 펌웨어에 포함해 검증한다.
+보드 `iptime,ax3000q`, ROM `iptime-ax3000q`, U-Boot `product_id` `ax3000q`가 모두 일치해야 상태를 반환한다.
+
+허용하는 볼륨 배치는 두 가지다. 세 볼륨의 이름, 타입, 손상 여부, 갱신 상태와 두 마운트 표를 함께 검사하며 다른 순열과 추가 볼륨은 거부한다.
+
+| 상태 | kernel | rootfs | rootfs_data |
+| --- | --- | --- | --- |
+| Factory 설치 후 | 1 | 2 | 3 또는 0 |
+| Sysupgrade 설치 후 | 0 | 1 | 2 |
+
+- AX3000SM의 `factory_pending` 판정은 적용하지 않는다.
+- 미할당 0 LEB도 유효한 값이다. Installer는 확장된 저장공간을 확인한 뒤 별도 동의를 받아 복원을 준비한다.
+- schema 6의 용량 정보는 조회 전용이며, 이 API로 저장공간 재할당이나 제조사 복원을 실행할 수 없다.
+- 기존 장치에서 패키지만 갱신하면 ROM의 CGI는 바뀌지 않는다.
+
+### ROM 계약 (`ax3000q_v1`)
+
+펌웨어 빌드와 Installer는 설치 확인 CGI 두 개의 SHA-256을 고정해 검사한다. 파일을 수정하면 AX3000Q 정식 빌드가 실패하고, 배포된 Installer로 복원할 수 없다. 꼭 바꿔야 한다면 `hub-data-pipeline`의 `scripts/openwrt-packages/ax3000q/verify.py`와 `smartsafehub-installer`의 `src-tauri/src/recovery/q-check.sh`를 함께 수정하고 새 Installer를 먼저 배포한다.
