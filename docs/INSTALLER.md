@@ -63,3 +63,17 @@ GET http://192.168.1.1/cgi-bin/smartsafehub-install-status?schema=4
 ### ROM 계약 (`ax3000q_v1`)
 
 펌웨어 빌드와 Installer는 설치 확인 CGI 두 개의 SHA-256을 고정해 검사한다. 파일을 수정하면 AX3000Q 정식 빌드가 실패하고, 배포된 Installer로 복원할 수 없다. 꼭 바꿔야 한다면 `hub-data-pipeline`의 `scripts/openwrt-packages/ax3000q/verify.py`와 `smartsafehub-installer`의 `src-tauri/src/recovery/q-check.sh`를 함께 수정하고 새 Installer를 먼저 배포한다.
+
+## 공통 복구 진입점 (1.0.0-r8)
+
+두 모델 모두 35_smartsafehub_recovery, smartsafehub-recovery,
+smartsafehub-recovery-key를 사용한다. 새 기기는 보드와 ROM 표식,
+허용 명령 및 부팅 방식을 먼저 정의하고 다른 모델의 명령 거부도 시험한다.
+
+- AX3000SM은 기존 전용 SSH를 사용한다. 패키지가 먼저 업데이트된 경우
+  recovery-pilot.sh의 sshrec_known_rom에 기록한 SM ROM 파일 세 개가 모두
+  일치해야 예외를 적용한다. 변경 시 이전 배포 이미지의 세 파일을 함께
+  검증하고 서로 다른 세대가 섞인 조합은 거부한다.
+- AX3000Q는 Installer 1.0.38과 r8 전체 이미지가 필요하다. arm-failsafe는
+  OpenWrt 기본 Failsafe를 한 번 예약하고 expand는 같은 빌드로 확장한다.
+  이전 Q ROM에서는 패키지 단독 업데이트로 새 복구 경로를 사용할 수 없다.
