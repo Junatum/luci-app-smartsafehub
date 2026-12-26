@@ -41,6 +41,27 @@ mkdir -p "$TMP/empty/etc/econf" "$TMP/empty/otf"
 reject sshstorage_oem_layout "$TMP/empty"
 reject sshstorage_oem_layout "$TMP"
 
+# AX3000Q: the same rule as mount_root, whatever files the OEM firmware left.
+mkdir -p "$TMP/unused/any" "$TMP/unused/upper"; : > "$TMP/unused/any/file"
+sshstorage_q_unused "$TMP/unused" || fail q_no_state
+sshstorage_q_unused "$TMP/oem" || fail q_oem_layout
+ln -s 1 "$TMP/unused/.fs_state"
+sshstorage_q_unused "$TMP/unused" || fail q_pending
+for link in 2 0 3 11; do
+    rm "$TMP/unused/.fs_state"; ln -s "$link" "$TMP/unused/.fs_state"
+    reject sshstorage_q_unused "$TMP/unused"
+done
+rm "$TMP/unused/.fs_state"; echo 1 > "$TMP/unused/.fs_state"
+reject sshstorage_q_unused "$TMP/unused"
+rm "$TMP/unused/.fs_state"
+: > "$TMP/unused/sysupgrade.tgz"
+reject sshstorage_q_unused "$TMP/unused"
+rm "$TMP/unused/sysupgrade.tgz"; ln -s missing "$TMP/unused/sysupgrade.tgz"
+reject sshstorage_q_unused "$TMP/unused"
+rm "$TMP/unused/sysupgrade.tgz"
+reject sshstorage_q_unused "$TMP/missing"
+(ls() { return 1; }; reject sshstorage_q_unused "$TMP/unused")
+
 # The full mutation path below runs only shell-function mocks.
 # Bash and ash use dynamically scoped locals; do not shadow the fixture with
 # sshstorage_expand's local 'preserved' (unset on the first snapshot).
@@ -83,6 +104,8 @@ mount() {
         [ "${probe_ok:-1}" = 1 ] || return 1
         cp -R "$TMP/oem/." "$6/"
         [ "${existing:-0}" = 0 ] || mkdir "$6/upper"
+        [ -z "${state:-}" ] || ln -s "$state" "$6/.fs_state"
+        [ "${backup:-0}" = 0 ] || : > "$6/sysupgrade.tgz"
         printf 'RO\n' >> "$calls" ;;
     -o:rw,noatime)
         [ "$(cat "$phase")" = created ] || fail rw_before_create
@@ -118,6 +141,8 @@ reset; (probe_ok=0; expect_skip SKIP_READONLY_PROBE)
 # Only AX3000Q may continue with an empty volume.
 reset; (probe_ok=0; sshstorage_q_empty() { :; }; expect_skip SKIP_READONLY_PROBE)
 reset; (mount_identity_ok=0; expect_skip SKIP_NOT_OEM)
+# AX3000SM keeps the strict OEM check even where mount_root would clear the volume.
+reset; (state=1; expect_skip SKIP_NOT_OEM)
 reset; (unsafe=1; expect_skip SKIP_LAYOUT)
 reset; (unmount_ok=0; if sshstorage_expand > "$TMP/log"; then fail unmount_continued; else [ "$?" = 77 ]; fi)
 ! grep -Eq 'REMOVE|CREATE|RW' "$calls" || fail unsafe_write
@@ -149,7 +174,7 @@ rm "$TMP/volume"
 reject sshstorage_q_empty "$TMP/volume"
 sshstorage_q_empty() { [ "${empty:-0}" = 1 ] && [ "$1" = "/dev/ubi0_$data_id" ]; }
 sshstorage_find_remove_tool() { :; }
-sshstorage_mount_is() { [ "$sshstorage_id" = "$data_id" ] && [ -e "$TMP/mounted" ]; }
+sshstorage_mount_is() { [ "${mount_identity_ok:-1}" = 1 ] && [ "$sshstorage_id" = "$data_id" ] && [ -e "$TMP/mounted" ]; }
 put() { mkdir -p "${1%/*}"; printf '%s\n' "$2" > "$1"; }
 volume() {
     for pair in "name $2" "reserved_ebs $3" 'type dynamic' 'corrupted 0' 'upd_marker 0' 'usable_eb_size 126976'; do
@@ -197,11 +222,22 @@ q_device none 0 767; data_id=3
 sshstorage_expand > "$TMP/log"
 grep -q 'READY overlay_lebs=767' "$TMP/log" && ! grep -Eq 'REMOVE|RO' "$calls" || fail q_absent_volume
 for id in 0 2 3; do
-    q_device "$id" 265 502; (existing=1; expect_skip SKIP_NOT_OEM)
+    # Volumes that mount_root would clear: other OEM files, or an unfinished start.
+    for state in '' 1; do
+        q_device "$id" 265 502; (existing=1; sshstorage_expand > "$TMP/log")
+        grep -q 'READY overlay_lebs=767' "$TMP/log" || fail "q_unused $id: $(cat "$TMP/log")"
+        [ "$(cat "$calls")" = "$(printf 'RO\nUNMOUNT\nREMOVE\nCREATE\nRW\nUNMOUNT')" ] || fail "q_unused_order $id"
+    done
+    state=''
+    q_device "$id" 265 502; (state=2; expect_skip SKIP_IN_USE)
+    q_device "$id" 265 502; (backup=1; expect_skip SKIP_IN_USE)
+    q_device "$id" 265 502; (mount_identity_ok=0; expect_skip SKIP_MOUNT_CHECK)
+    q_device "$id" 265 502; (unmount_ok=0; if sshstorage_expand > "$TMP/log"; then fail q_unmount_continued; else [ "$?" = 77 ]; fi)
+    ! grep -Eq 'REMOVE|CREATE|RW' "$calls" || fail q_unsafe_write
     q_device "$id" 265 502; (probe_ok=0; expect_skip SKIP_READONLY_PROBE)
     [ "$(cat "$TMP/kmsg")" = 'SmartSafeHub firstboot storage: SKIP_READONLY_PROBE' ] || fail q_kernel_log
     # Existing data wins even if the volume check were wrong.
-    q_device "$id" 265 502; (empty=1; existing=1; expect_skip SKIP_NOT_OEM)
+    q_device "$id" 265 502; (empty=1; state=2; expect_skip SKIP_IN_USE)
     q_device "$id" 265 502; (empty=1; probe_ok=0; unsafe=1; expect_skip SKIP_LAYOUT)
     # The bootloader may leave a new, empty volume.
     q_device "$id" 265 502; (empty=1; probe_ok=0; sshstorage_expand > "$TMP/log")

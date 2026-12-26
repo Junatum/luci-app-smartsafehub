@@ -22,14 +22,15 @@ Beta approved ROM only. The new `79_smartsafehub_storage` hook runs after the re
 
 ## AX3000Q (1.1.0-r2)
 
-The same hook and the same OEM directory check run on AX3000Q when its ROM has both `ax3000q-recovery-v1` and `storage-firstboot-v1`. The pipeline adds both markers. Differences from AX3000SM:
+The same hook runs on AX3000Q when its ROM has both `ax3000q-recovery-v1` and `storage-firstboot-v1`. The pipeline adds both markers. Differences from AX3000SM:
 
-- Exactly three dynamic volumes. Accepted ID sets for kernel, rootfs and rootfs_data are 1/2/3 (new device), 1/2/0 (after OEM restoration) and 0/1/2 (after Sysupgrade). Any other set is `SKIP_LAYOUT`.
+- Exactly three dynamic volumes. Accepted ID sets for kernel, rootfs and rootfs_data are 1/2/3 (new device), 1/2/0 (after OEM restoration) and 0/1/2 (after Sysupgrade, and seen after a Factory installation on 2026-12-26). Any other set is `SKIP_LAYOUT`.
 - The data volume is recreated under the same ID. If it is absent after a power loss, it is created at ID 3, or 2 when the kernel is ID 0.
 - Data and free LEBs must total 767, the only expanded size that the Installer accepts for OEM restoration. Expect `READY overlay_lebs=767` and `available_lebs` 0 in identity schema 6.
+- From 1.1.0-r4, the OEM directory names are not checked on AX3000Q. The hook follows the rule of [`mount_root`](https://github.com/openwrt/fstools/blob/master/libfstools/overlay.c), which runs next: unless `.fs_state` is `2` (ready), `mount_root` deletes everything in the volume except `sysupgrade.tgz`. The hook therefore recreates the volume only if `.fs_state` is missing or `1` (pending) and there is no `sysupgrade.tgz`. Otherwise it logs `SKIP_IN_USE`. `SKIP_MOUNT_CHECK` means that the temporary mount could not be verified.
 - From 1.1.0-r3, an empty data volume is also expanded. UBIFS cannot mount it read-only, so the hook reads the whole volume and continues only if all 265 LEBs are unwritten (`EMPTY id=...`). Any stored byte or a read error is `SKIP_READONLY_PROBE`. AX3000SM still requires the OEM directories.
 - When the hook skips, 265/502 LEB remain and the Installer requires the authenticated Sysupgrade step instead.
 
 From 1.1.0-r3, both models also write these messages to the kernel log. After boot, run `dmesg | grep 'firstboot storage'`. `SKIP_ROM`, `SKIP_MOUNTED` and `SKIP_RECORD` mean that the ROM, mount or firmware record check failed.
 
-On 2026-12-26 a 1.1.0-r2 Beta Factory installation on AX3000Q did not expand and kept 265 LEB. The reason was not recorded. An empty volume is suspected, because the data volume ID changes when manufacturer firmware is installed, which means that the volume was recreated. The OEM directory layout on AX3000Q is inferred from the shared manufacturer platform library, not from a captured device. Confirm the `READY` message on a spare device first. For `SKIP_NOT_OEM`, follow step 5 above.
+On 2026-12-26 a 1.1.0-r2 Beta Factory installation on AX3000Q did not expand and kept 265 LEB. The reason was not recorded. On the same day 1.1.0-r3 logged `SKIP_NOT_OEM`: the volume held a file system from earlier firmware whose files did not match the AX3000SM directory check. `mount_root` then reported that the overlay was not fully initialized and cleared it, so the original file names are unknown. The removal and creation steps have not yet run in the first boot of a real AX3000Q. Confirm the `READY` message on a spare device first.

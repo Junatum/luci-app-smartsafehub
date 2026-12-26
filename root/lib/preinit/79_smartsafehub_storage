@@ -4,7 +4,8 @@
 # SMARTSAFEHUB_FIRSTBOOT_STABLE_CONTRACT=1
 # SMARTSAFEHUB_AX3000Q_FIRSTBOOT_CONTRACT=1
 # ROM-enabled storage preparation. Never infer first install from volume size alone.
-# OEM layout is deliberately narrow; unknown files and all OpenWrt overlays win.
+# AX3000SM: the OEM layout is deliberately narrow; unknown files win.
+# Both models: OpenWrt overlays in use win.
 sshstorage_kmsg=/dev/kmsg
 # The console is not kept. The kernel log shows after boot why a step was skipped.
 sshstorage_log() {
@@ -102,6 +103,20 @@ sshstorage_q_empty() {
     [ "${hash%% *}" = 2f69288c8aebe0f982e2442886787c87f975f0e4bbbc5d40d92abf643876f888 ]
 }
 
+# mount_root runs next. Unless .fs_state is 2 (ready), it deletes everything in
+# the volume except sysupgrade.tgz. Only a volume that it would clear anyway may
+# be recreated: no state yet, or 1 (pending), and no settings backup.
+sshstorage_q_unused() (
+    # A directory read failure must not look like a missing mark.
+    [ -d "$1" ] && ls -a "$1" >/dev/null 2>&1 || exit 1
+    [ ! -e "$1/sysupgrade.tgz" ] && [ ! -L "$1/sysupgrade.tgz" ] || exit 1
+    if [ -L "$1/.fs_state" ]; then
+        [ "$(readlink "$1/.fs_state")" = 1 ]
+    else
+        [ ! -e "$1/.fs_state" ]
+    fi
+)
+
 sshstorage_snapshot() {
     if [ "${sshstorage_q:-0}" = 1 ]; then sshstorage_q_snapshot /sys; else recovery_snapshot /sys; fi
 }
@@ -172,10 +187,18 @@ sshstorage_expand() (
             }
             sshstorage_log "EMPTY id=$sshstorage_id"
         else
-            result=0
-            sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=1
+            result=SKIP_NOT_OEM
+            if [ "${sshstorage_q:-0}" != 1 ]; then
+                sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=''
+            elif ! sshstorage_mount_is ro; then
+                result=SKIP_MOUNT_CHECK
+            elif sshstorage_q_unused "$sshstorage_mount"; then
+                result=''
+            else
+                result=SKIP_IN_USE
+            fi
             sshstorage_unmount
-            [ "$result" = 1 ] || { sshstorage_log SKIP_NOT_OEM; exit 0; }
+            [ -z "$result" ] || { sshstorage_log "$result"; exit 0; }
         fi
     fi
     target=$((available + overlay))
