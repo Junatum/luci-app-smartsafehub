@@ -127,6 +127,96 @@ reset; (init_ok=0; sshstorage_expand > "$TMP/log")
 grep -q INIT_FAILED "$TMP/log" && ! grep -q READY "$TMP/log" || fail init_failure
 reset; (old=0; free=704; recovery_snapshot() { case "$(cat "$phase")" in before) printf '704 0 %s\n' "$fixture_preserved_volumes";; created) printf '0 704 %s\n' "$fixture_preserved_volumes";; esac; }; sshstorage_expand > "$TMP/log")
 grep -q READY "$TMP/log" && ! grep -Eq 'REMOVE|RO' "$calls" || fail absent_volume
+
+# AX3000Q: the real snapshot reader against a sysfs fixture, one file per value.
+SYS="$TMP/q/sys"; UBI="$SYS/class/ubi/ubi0"
+sed "s# /sys\\([ );]\\)# $SYS\\1#g" "$ROOT/root/lib/preinit/79_smartsafehub_storage" > "$TMP/hook"
+! grep -Eq '(^|[ "])/sys' "$TMP/hook" || fail real_sysfs
+. "$TMP/hook"
+sshstorage_find_remove_tool() { :; }
+sshstorage_mount_is() { [ "$sshstorage_id" = "$data_id" ] && [ -e "$TMP/mounted" ]; }
+put() { mkdir -p "${1%/*}"; printf '%s\n' "$2" > "$1"; }
+volume() {
+    for pair in "name $2" "reserved_ebs $3" 'type dynamic' 'corrupted 0' 'upd_marker 0' 'usable_eb_size 126976'; do
+        put "${UBI}_$1/${pair%% *}" "${pair#* }"
+    done
+}
+# q_device <data ID or none> <data LEBs> <free LEBs>
+q_device() {
+    rm -rf "$sshrec_runtime" "$TMP/mounted" "$SYS"; : > "$calls"
+    data_id="$1"; kernel=1; [ "$1" != 2 ] || kernel=0
+    put "$SYS/class/mtd/mtd4/name" ubi
+    put "$SYS/class/mtd/mtd4/size" 115343360
+    put "$SYS/class/mtd/mtd4/erasesize" 131072
+    for pair in 'mtd_num 4' 'eraseblock_size 126976' 'ro_mode 0' "avail_eraseblocks $3" 'volumes_count 3'; do
+        put "$UBI/${pair%% *}" "${pair#* }"
+    done
+    volume "$kernel" kernel 36
+    volume "$((kernel + 1))" rootfs 52
+    if [ "$1" = none ]; then put "$UBI/volumes_count" 2; else volume "$1" rootfs_data "$2"; fi
+}
+recovery_remove_overlay() {
+    [ ! -e "$TMP/mounted" ] || fail q_remove_mounted
+    echo REMOVE >> "$calls"
+    rm -r "${UBI}_$data_id"
+    put "$UBI/volumes_count" 2; put "$UBI/avail_eraseblocks" 767
+}
+mock_create() {
+    [ "$*" = "/dev/ubi0 -n $data_id -N rootfs_data -s 97390592 -t dynamic" ] || fail "q_create_args: $*"
+    echo CREATE >> "$calls"; echo created > "$phase"
+    volume "$data_id" rootfs_data 767
+    put "$UBI/volumes_count" 3; put "$UBI/avail_eraseblocks" 0
+}
+sshstorage_q=1
+for id in 0 2 3; do
+    q_device "$id" 265 502
+    before_kernel="$(ls "$SYS/class/ubi")"
+    sshstorage_expand > "$TMP/log"
+    grep -qx 'SmartSafeHub firstboot storage: READY overlay_lebs=767' "$TMP/log" || fail "q_success $id: $(cat "$TMP/log")"
+    [ "$(cat "$calls")" = "$(printf 'RO\nUNMOUNT\nREMOVE\nCREATE\nRW\nUNMOUNT')" ] || fail "q_order $id"
+    [ "$(ls "$SYS/class/ubi")" = "$before_kernel" ] || fail "q_volume_ids $id"
+    : > "$calls"; expect_skip SKIP_CAPACITY
+done
+# A power loss after removal leaves two volumes. Create only, at ID 3.
+q_device none 0 767; data_id=3
+sshstorage_expand > "$TMP/log"
+grep -q 'READY overlay_lebs=767' "$TMP/log" && ! grep -Eq 'REMOVE|RO' "$calls" || fail q_absent_volume
+for id in 0 2 3; do
+    q_device "$id" 265 502; (existing=1; expect_skip SKIP_NOT_OEM)
+    q_device "$id" 265 502; (probe_ok=0; expect_skip SKIP_READONLY_PROBE)
+    q_device "$id" 265 502; (unsafe=1; expect_skip SKIP_LAYOUT)
+    q_device "$id" 265 501; expect_skip SKIP_CAPACITY
+    q_device "$id" 264 503; expect_skip SKIP_SIZE
+    for change in "${UBI}_$id/corrupted 1" "${UBI}_$id/upd_marker 1" "${UBI}_$id/type static" \
+        "${UBI}_1/name other" "$UBI/ro_mode 1" "$UBI/volumes_count 4" "$SYS/class/mtd/mtd4/size 1"; do
+        q_device "$id" 265 502; put "${change% *}" "${change##* }"; expect_skip SKIP_LAYOUT
+    done
+done
+# Volume IDs of two different layouts must not be mixed.
+q_device 3 265 502; mv "${UBI}_3" "${UBI}_4"; expect_skip SKIP_LAYOUT
+q_device 2 265 502; mv "${UBI}_2" "${UBI}_3"; expect_skip SKIP_LAYOUT
+q_device 3 265 502; volume 4 kernel2 31; put "$UBI/volumes_count" 4; expect_skip SKIP_LAYOUT
+sshstorage_q=0
+
+# The ROM gate alone selects the model. A mismatched firmware record is refused.
+sed -e 's#/usr/share/smartsafehub/storage-firstboot-v1#$TMP/marker#' -e '/^ *\. \/usr\/lib\//d' \
+    "$ROOT/root/lib/preinit/79_smartsafehub_storage" > "$TMP/hook"
+. "$TMP/hook"
+sshstorage_expand() { echo "expand q=$sshstorage_q"; }
+sshrec_q_gate() { [ "$rom" = q ]; }
+sshrec_restore_gate() { [ "$rom" = sm ]; }
+jsonfilter() { case "$4" in @.channel) echo stable ;; @.device_code) echo "$code" ;; esac; }
+rom=q; code=iptime-ax3000q
+[ -z "$(sshstorage_preinit)" ] || fail no_marker
+echo storage-firstboot-v1 > "$TMP/marker"
+[ "$(sshstorage_preinit)" = 'expand q=1' ] || fail q_preinit
+[ -z "$(FAILSAFE=true; sshstorage_preinit)" ] || fail q_failsafe
+code=iptime-ax3000sm
+[ -z "$(sshstorage_preinit)" ] || fail q_wrong_record
+rom=sm
+[ "$(sshstorage_preinit)" = 'expand q=0' ] || fail sm_preinit
+rom=other
+[ -z "$(sshstorage_preinit)" ] || fail other_preinit
 # Unapproved package must never ship the enabling marker.
 [ ! -e "$ROOT/root/usr/share/smartsafehub/storage-firstboot-v1" ] || fail shipped_marker
 printf 'PASS: firstboot OEM layout, non-destructive skips and volume preparation\n'

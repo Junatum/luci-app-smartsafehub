@@ -19,3 +19,14 @@ Beta approved ROM only. The new `79_smartsafehub_storage` hook runs after the re
 5. If `SKIP_NOT_OEM`, collect names/types only via `ls -la /overlay /overlay/etc /overlay/etc/econf /overlay/otf` after boot (do not upload config contents). The shape must be investigated before broadening the allowlist. Do not retry destructive operations. The existing optional manual Sysupgrade remains an exceptional fallback.
 6. Set a password and Wi-Fi name; install a test app or create a test file, reboot, check UUID and data persist. Verify an ordinary Sysupgrade with settings retention and a smaller existing OpenWrt overlay does not trigger deletion.
 7. Restore OEM using existing contract 7 protocol and verify persistence, then repeat Factory installation for 15.x and 16.x. Test interruption on a spare device with UART only.
+
+## AX3000Q (1.1.0-r2)
+
+The same hook and the same OEM directory check run on AX3000Q when its ROM has both `ax3000q-recovery-v1` and `storage-firstboot-v1`. The pipeline adds both markers. Differences from AX3000SM:
+
+- Exactly three dynamic volumes. Accepted ID sets for kernel, rootfs and rootfs_data are 1/2/3 (new device), 1/2/0 (after OEM restoration) and 0/1/2 (after Sysupgrade). Any other set is `SKIP_LAYOUT`.
+- The data volume is recreated under the same ID. If it is absent after a power loss, it is created at ID 3, or 2 when the kernel is ID 0.
+- Data and free LEBs must total 767, the only expanded size that the Installer accepts for OEM restoration. Expect `READY overlay_lebs=767` and `available_lebs` 0 in identity schema 6.
+- When the hook skips, 265/502 LEB remain and the Installer requires the authenticated Sysupgrade step instead.
+
+The OEM directory layout on AX3000Q is inferred from the shared manufacturer platform library, not from a captured device. Confirm the `READY` message on a spare device first. For `SKIP_NOT_OEM`, follow step 5 above.
