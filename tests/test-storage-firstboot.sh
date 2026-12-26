@@ -9,6 +9,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 reject() { if "$@" >/dev/null 2>&1; then fail "unexpected success: $*"; fi; }
 boot_hook_add() { [ "$1:$2" = preinit_main:sshstorage_preinit ]; }
 . "$ROOT/root/lib/preinit/79_smartsafehub_storage"
+[ "$sshstorage_kmsg" = /dev/kmsg ] || fail kernel_log
+sshstorage_kmsg="$TMP/kmsg" # Never write to the kernel log of the test host.
 . "$ROOT/root/usr/lib/smartsafehub/recovery-prepare.sh"
 
 sshstorage_channel_supported beta || fail beta_channel
@@ -113,6 +115,8 @@ reset; (old=704; free=0; expect_skip SKIP_CAPACITY)
 reset; (old=300; expect_skip SKIP_SIZE)
 reset; (tools=0; expect_skip SKIP_TOOLS)
 reset; (probe_ok=0; expect_skip SKIP_READONLY_PROBE)
+# Only AX3000Q may continue with an empty volume.
+reset; (probe_ok=0; sshstorage_q_empty() { :; }; expect_skip SKIP_READONLY_PROBE)
 reset; (mount_identity_ok=0; expect_skip SKIP_NOT_OEM)
 reset; (unsafe=1; expect_skip SKIP_LAYOUT)
 reset; (unmount_ok=0; if sshstorage_expand > "$TMP/log"; then fail unmount_continued; else [ "$?" = 77 ]; fi)
@@ -130,9 +134,20 @@ grep -q READY "$TMP/log" && ! grep -Eq 'REMOVE|RO' "$calls" || fail absent_volum
 
 # AX3000Q: the real snapshot reader against a sysfs fixture, one file per value.
 SYS="$TMP/q/sys"; UBI="$SYS/class/ubi/ubi0"
-sed "s# /sys\\([ );]\\)# $SYS\\1#g" "$ROOT/root/lib/preinit/79_smartsafehub_storage" > "$TMP/hook"
+sed -e "s# /sys\\([ );]\\)# $SYS\\1#g" -e 's/ ! -c / ! -f /' "$ROOT/root/lib/preinit/79_smartsafehub_storage" > "$TMP/hook"
 ! grep -Eq '(^|[ "])/sys' "$TMP/hook" || fail real_sysfs
 . "$TMP/hook"
+sshstorage_kmsg="$TMP/kmsg"; : > "$TMP/kmsg" # A regular file stands in for the device.
+# The real check: 265 LEBs that read as 0xff, nothing shorter or different.
+head -c 33648640 /dev/zero | LC_ALL=C tr '\000' '\377' > "$TMP/volume"
+sshstorage_q_empty "$TMP/volume" || fail q_empty_volume
+printf '\000' | dd of="$TMP/volume" bs=1 seek=20000000 conv=notrunc 2>/dev/null
+reject sshstorage_q_empty "$TMP/volume"
+head -c 33521664 /dev/zero | LC_ALL=C tr '\000' '\377' > "$TMP/volume"
+reject sshstorage_q_empty "$TMP/volume"
+rm "$TMP/volume"
+reject sshstorage_q_empty "$TMP/volume"
+sshstorage_q_empty() { [ "${empty:-0}" = 1 ] && [ "$1" = "/dev/ubi0_$data_id" ]; }
 sshstorage_find_remove_tool() { :; }
 sshstorage_mount_is() { [ "$sshstorage_id" = "$data_id" ] && [ -e "$TMP/mounted" ]; }
 put() { mkdir -p "${1%/*}"; printf '%s\n' "$2" > "$1"; }
@@ -184,6 +199,14 @@ grep -q 'READY overlay_lebs=767' "$TMP/log" && ! grep -Eq 'REMOVE|RO' "$calls" |
 for id in 0 2 3; do
     q_device "$id" 265 502; (existing=1; expect_skip SKIP_NOT_OEM)
     q_device "$id" 265 502; (probe_ok=0; expect_skip SKIP_READONLY_PROBE)
+    [ "$(cat "$TMP/kmsg")" = 'SmartSafeHub firstboot storage: SKIP_READONLY_PROBE' ] || fail q_kernel_log
+    # Existing data wins even if the volume check were wrong.
+    q_device "$id" 265 502; (empty=1; existing=1; expect_skip SKIP_NOT_OEM)
+    q_device "$id" 265 502; (empty=1; probe_ok=0; unsafe=1; expect_skip SKIP_LAYOUT)
+    # The bootloader may leave a new, empty volume.
+    q_device "$id" 265 502; (empty=1; probe_ok=0; sshstorage_expand > "$TMP/log")
+    grep -q "EMPTY id=$id" "$TMP/log" && grep -q 'READY overlay_lebs=767' "$TMP/log" || fail "q_empty $id: $(cat "$TMP/log")"
+    [ "$(cat "$calls")" = "$(printf 'REMOVE\nCREATE\nRW\nUNMOUNT')" ] || fail "q_empty_order $id"
     q_device "$id" 265 502; (unsafe=1; expect_skip SKIP_LAYOUT)
     q_device "$id" 265 501; expect_skip SKIP_CAPACITY
     q_device "$id" 264 503; expect_skip SKIP_SIZE
@@ -202,6 +225,8 @@ sshstorage_q=0
 sed -e 's#/usr/share/smartsafehub/storage-firstboot-v1#$TMP/marker#' -e '/^ *\. \/usr\/lib\//d' \
     "$ROOT/root/lib/preinit/79_smartsafehub_storage" > "$TMP/hook"
 . "$TMP/hook"
+sshstorage_kmsg="$TMP/kmsg"
+sshrec_mount_safe() { [ "${unsafe:-0}" = 0 ]; }
 sshstorage_expand() { echo "expand q=$sshstorage_q"; }
 sshrec_q_gate() { [ "$rom" = q ]; }
 sshrec_restore_gate() { [ "$rom" = sm ]; }
@@ -211,12 +236,14 @@ rom=q; code=iptime-ax3000q
 echo storage-firstboot-v1 > "$TMP/marker"
 [ "$(sshstorage_preinit)" = 'expand q=1' ] || fail q_preinit
 [ -z "$(FAILSAFE=true; sshstorage_preinit)" ] || fail q_failsafe
+skipped() { [ "$(sshstorage_preinit)" = "SmartSafeHub firstboot storage: $1" ]; }
+(unsafe=1; skipped SKIP_MOUNTED) || fail q_mounted
 code=iptime-ax3000sm
-[ -z "$(sshstorage_preinit)" ] || fail q_wrong_record
+skipped SKIP_RECORD || fail q_wrong_record
 rom=sm
 [ "$(sshstorage_preinit)" = 'expand q=0' ] || fail sm_preinit
 rom=other
-[ -z "$(sshstorage_preinit)" ] || fail other_preinit
+skipped SKIP_ROM || fail other_preinit
 # Unapproved package must never ship the enabling marker.
 [ ! -e "$ROOT/root/usr/share/smartsafehub/storage-firstboot-v1" ] || fail shipped_marker
 printf 'PASS: firstboot OEM layout, non-destructive skips and volume preparation\n'

@@ -5,7 +5,12 @@
 # SMARTSAFEHUB_AX3000Q_FIRSTBOOT_CONTRACT=1
 # ROM-enabled storage preparation. Never infer first install from volume size alone.
 # OEM layout is deliberately narrow; unknown files and all OpenWrt overlays win.
-sshstorage_log() { echo "SmartSafeHub firstboot storage: $*"; }
+sshstorage_kmsg=/dev/kmsg
+# The console is not kept. The kernel log shows after boot why a step was skipped.
+sshstorage_log() {
+    echo "SmartSafeHub firstboot storage: $*"
+    [ ! -c "$sshstorage_kmsg" ] || echo "SmartSafeHub firstboot storage: $*" 2>/dev/null > "$sshstorage_kmsg" || :
+}
 
 sshstorage_oem_layout() (
     set +f
@@ -89,6 +94,14 @@ sshstorage_q_id() {
     if [ -d "$1/class/ubi/ubi0_0" ]; then echo 0; else echo 3; fi
 }
 
+# UBI reads an unwritten LEB as 0xff. This is the digest of 265 such LEBs, so a
+# short read, a read error or any stored byte is never taken for an empty volume.
+sshstorage_q_empty() {
+    local hash
+    hash="$(sha256sum "$1" 2>/dev/null)" || return 1
+    [ "${hash%% *}" = 2f69288c8aebe0f982e2442886787c87f975f0e4bbbc5d40d92abf643876f888 ]
+}
+
 sshstorage_snapshot() {
     if [ "${sshstorage_q:-0}" = 1 ]; then sshstorage_q_snapshot /sys; else recovery_snapshot /sys; fi
 }
@@ -152,12 +165,18 @@ sshstorage_expand() (
     if [ "$overlay" != 0 ]; then
         if ! mount -t ubifs -o ro,noatime ubi0:rootfs_data "$sshstorage_mount"; then
             sshrec_mount_safe || sshrec_pilot_stop
-            sshstorage_log SKIP_READONLY_PROBE; exit 0
+            # UBIFS refuses to mount an empty volume read-only. AX3000Q only:
+            # continue if nothing was ever stored in it.
+            [ "${sshstorage_q:-0}" = 1 ] && sshstorage_q_empty "/dev/ubi0_$sshstorage_id" || {
+                sshstorage_log SKIP_READONLY_PROBE; exit 0;
+            }
+            sshstorage_log "EMPTY id=$sshstorage_id"
+        else
+            result=0
+            sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=1
+            sshstorage_unmount
+            [ "$result" = 1 ] || { sshstorage_log SKIP_NOT_OEM; exit 0; }
         fi
-        result=0
-        sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=1
-        sshstorage_unmount
-        [ "$result" = 1 ] || { sshstorage_log SKIP_NOT_OEM; exit 0; }
     fi
     target=$((available + overlay))
     [ "$target" -ge 265 ] && [ "$target" -le 880 ] || { sshstorage_log SKIP_CAPACITY; exit 0; }
@@ -207,11 +226,11 @@ sshstorage_preinit() (
     elif sshrec_restore_gate ''; then
         sshstorage_q=0; device=iptime-ax3000sm
     else
-        exit 0
+        sshstorage_log SKIP_ROM; exit 0
     fi
-    sshrec_mount_safe || exit 0
+    sshrec_mount_safe || { sshstorage_log SKIP_MOUNTED; exit 0; }
     sshstorage_channel_supported "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.channel' 2>/dev/null)" &&
-        [ "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.device_code' 2>/dev/null)" = "$device" ] || exit 0
+        [ "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.device_code' 2>/dev/null)" = "$device" ] || { sshstorage_log SKIP_RECORD; exit 0; }
     sshstorage_expand
 )
 
