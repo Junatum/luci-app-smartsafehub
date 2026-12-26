@@ -4,42 +4,14 @@
 # SMARTSAFEHUB_FIRSTBOOT_STABLE_CONTRACT=1
 # SMARTSAFEHUB_AX3000Q_FIRSTBOOT_CONTRACT=1
 # ROM-enabled storage preparation. Never infer first install from volume size alone.
-# AX3000SM: the OEM layout is deliberately narrow; unknown files win.
-# Both models: OpenWrt overlays in use win.
+# Both models follow the same rule: a volume in use or a settings backup wins.
+# File names left by the OEM firmware are never used to decide.
 sshstorage_kmsg=/dev/kmsg
 # The console is not kept. The kernel log shows after boot why a step was skipped.
 sshstorage_log() {
     echo "SmartSafeHub firstboot storage: $*"
     [ ! -c "$sshstorage_kmsg" ] || echo "SmartSafeHub firstboot storage: $*" 2>/dev/null > "$sshstorage_kmsg" || :
 }
-
-sshstorage_oem_layout() (
-    set +f
-    local root="$1" entry name
-    [ -d "$root/etc/econf" ] && [ ! -L "$root/etc" ] && [ ! -L "$root/etc/econf" ] &&
-        [ -d "$root/otf" ] && [ ! -L "$root/otf" ] || exit 1
-    # A directory read failure must not look like an empty directory.
-    ls -a "$root" "$root/etc" "$root/etc/econf" "$root/otf" >/dev/null 2>&1 || exit 1
-    # Include hidden entries; never source any files from OEM storage.
-    for entry in "$root"/* "$root"/.[!.]* "$root"/..?*; do
-        [ -e "$entry" ] || [ -L "$entry" ] || continue
-        name="${entry##*/}"
-        [ -d "$entry" ] && [ ! -L "$entry" ] || exit 1
-        case "$name" in etc|otf) ;; *) exit 1 ;; esac
-    done
-    for entry in "$root/etc"/* "$root/etc"/.[!.]* "$root/etc"/..?*; do
-        [ -e "$entry" ] || [ -L "$entry" ] || continue
-        [ "${entry##*/}" = econf ] && [ -d "$entry" ] && [ ! -L "$entry" ] || exit 1
-    done
-    # Require nonempty OEM configuration, not just an empty directory shape.
-    name=
-    for entry in "$root/etc/econf"/* "$root/etc/econf"/.[!.]* "$root/etc/econf"/..?*; do
-        [ -e "$entry" ] || [ -L "$entry" ] || continue
-        [ ! -L "$entry" ] && { [ -f "$entry" ] || [ -d "$entry" ]; } || exit 1
-        name=present
-    done
-    [ "${name:-}" = present ]
-)
 
 # Exact five-volume AX3000SM layout (or four when overlay is absent). Sizes of
 # preserved volumes are compared across the operation, not hardcoded.
@@ -97,7 +69,7 @@ sshstorage_q_id() {
 
 # UBI reads an unwritten LEB as 0xff. This is the digest of 265 such LEBs, so a
 # short read, a read error or any stored byte is never taken for an empty volume.
-sshstorage_q_empty() {
+sshstorage_empty() {
     local hash
     hash="$(sha256sum "$1" 2>/dev/null)" || return 1
     [ "${hash%% *}" = 2f69288c8aebe0f982e2442886787c87f975f0e4bbbc5d40d92abf643876f888 ]
@@ -106,7 +78,7 @@ sshstorage_q_empty() {
 # mount_root runs next. Unless .fs_state is 2 (ready), it deletes everything in
 # the volume except sysupgrade.tgz. Only a volume that it would clear anyway may
 # be recreated: no state yet, or 1 (pending), and no settings backup.
-sshstorage_q_unused() (
+sshstorage_unused() (
     # A directory read failure must not look like a missing mark.
     [ -d "$1" ] && ls -a "$1" >/dev/null 2>&1 || exit 1
     [ ! -e "$1/sysupgrade.tgz" ] && [ ! -L "$1/sysupgrade.tgz" ] || exit 1
@@ -168,7 +140,7 @@ sshstorage_expand() (
         sshstorage_id="$(sshstorage_q_id /sys "$before")"
     fi
     [ "$available" -ge 64 ] || { sshstorage_log SKIP_CAPACITY; exit 0; }
-    # This destructive pilot only recognizes the observed 265-LEB OEM layout.
+    # Only the observed 265-LEB OEM volume may be recreated.
     # An absent volume can be created without removing anything (also recovers
     # a power loss between the removal and creation operations).
     case "$overlay" in 0|265) ;; *) sshstorage_log SKIP_SIZE; exit 0 ;; esac
@@ -180,22 +152,18 @@ sshstorage_expand() (
     if [ "$overlay" != 0 ]; then
         if ! mount -t ubifs -o ro,noatime ubi0:rootfs_data "$sshstorage_mount"; then
             sshrec_mount_safe || sshrec_pilot_stop
-            # UBIFS refuses to mount an empty volume read-only. AX3000Q only:
-            # continue if nothing was ever stored in it.
-            [ "${sshstorage_q:-0}" = 1 ] && sshstorage_q_empty "/dev/ubi0_$sshstorage_id" || {
+            # UBIFS refuses to mount an empty volume read-only. Continue only if
+            # nothing was ever stored in it.
+            sshstorage_empty "/dev/ubi0_$sshstorage_id" || {
                 sshstorage_log SKIP_READONLY_PROBE; exit 0;
             }
             sshstorage_log "EMPTY id=$sshstorage_id"
         else
-            result=SKIP_NOT_OEM
-            if [ "${sshstorage_q:-0}" != 1 ]; then
-                sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=''
-            elif ! sshstorage_mount_is ro; then
+            result=SKIP_IN_USE
+            if ! sshstorage_mount_is ro; then
                 result=SKIP_MOUNT_CHECK
-            elif sshstorage_q_unused "$sshstorage_mount"; then
+            elif sshstorage_unused "$sshstorage_mount"; then
                 result=''
-            else
-                result=SKIP_IN_USE
             fi
             sshstorage_unmount
             [ -z "$result" ] || { sshstorage_log "$result"; exit 0; }
