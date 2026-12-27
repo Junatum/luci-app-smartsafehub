@@ -260,6 +260,7 @@ fi
 # Disk belongs to the normal dashboard status payload; no Apps metrics polling.
 python3 - "$HOME" "$ROOT_DIR/root/usr/share/rpcd/ucode/smartsafehub/system.uc" "$ROOT_DIR/frontend/src/types/status.ts" "$ROOT_DIR/frontend/src/demo/data.ts" <<'PY_DASH_DISK'
 from pathlib import Path
+import re
 import sys
 
 home, backend, types, demo = [Path(name).read_text() for name in sys.argv[1:]]
@@ -271,7 +272,10 @@ assert 'ssh-resource-card min-w-0' in home and 'ssh-resource-grid mt-5 grid min-
 assert 'summarizeAppsStorage(data.runtime.storage)' in home, 'Apps 저장 공간 계산을 재사용해야 합니다'
 assert 'disk.usedPercent' in home and 'disk.availableText' in home, '디스크 사용률과 남은 용량 표시가 필요합니다'
 assert 'disk.availablePercent' not in home, '메모리 사용률 옆에 디스크 여유 비율을 표시하면 안 됩니다'
-assert home.count('<span class="ml-auto text-[11px] font-semibold">사용률</span>') == 2, '메모리와 디스크 모두 사용률임을 표시해야 합니다'
+for name in ('메모리', '디스크'):
+    label = re.search(r'<span class="[^"]*">' + name + r'</span>\s*<span class="([^"]*)">사용률</span>', home)
+    assert label, f'{name} 이름 바로 뒤에 사용률임을 표시해야 합니다'
+    assert 'ml-auto' not in label.group(1).split(), f'{name} 사용률 표시가 옆 칸 이름에 붙어 보이면 안 됩니다'
 assert '사용 {disk.usedText} / 전체 {disk.totalText}' in home, '사용/전체 용량을 표시해야 합니다'
 assert "(1 - disk.availableRatio) * DISK_RING_CIRCUMFERENCE" in home, '실제 사용 비율로 도넛 호를 계산해야 합니다'
 assert 'DISK_RING_CIRCUMFERENCE = 2 * Math.PI * 39' in home, 'Apps 도넛과 같은 반지름을 사용해야 합니다'

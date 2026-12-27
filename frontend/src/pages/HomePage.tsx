@@ -900,7 +900,7 @@ export function HomePage({
                 <div class="flex items-center gap-2 text-slate-500">
                   <MemoryIcon class="size-4" />
                   <span class="text-xs font-extrabold">메모리</span>
-                  <span class="ml-auto text-[11px] font-semibold">사용률</span>
+                  <span class="-ml-1 text-xs font-semibold">사용률</span>
                 </div>
                 <div class="flex min-h-0 flex-1 flex-col justify-center py-1">
                   <p class="mt-2 mb-0 text-xl font-black text-slate-950">{memoryPercent}%</p>
@@ -929,7 +929,7 @@ export function HomePage({
                 <div class="flex items-center gap-2 text-slate-500">
                   <DatabaseIcon class="size-4" />
                   <span class="text-xs font-extrabold">디스크</span>
-                  <span class="ml-auto text-[11px] font-semibold">사용률</span>
+                  <span class="-ml-1 text-xs font-semibold">사용률</span>
                 </div>
                 <div class="ssh-resource-disk-detail">
                   <div
