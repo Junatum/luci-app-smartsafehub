@@ -282,6 +282,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     <div ref={privacyEditorRef} tabIndex={-1} class="scroll-mt-4 focus:outline-none">
       <StatisticsPrivacyCard
         data={privacyData}
+        accountRegistered={dashboardAccountRegistered}
         refresh={safeshieldStatistics.refresh}
         disabled={safeshieldActions.action !== null || safeshieldStatistics.error !== null}
         onSaved={saved => {
