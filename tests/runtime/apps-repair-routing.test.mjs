@@ -23,8 +23,8 @@ test('복원 권한은 소유 기록을 요구하며 설치 검사와 관리자 
   const router = source('root/usr/share/rpcd/ucode/smartsafehub.uc');
   const manager = source('root/usr/libexec/smartsafehub-apps-manager');
   assert.match(router, /apps_repair:\s*\{\s*args: \{ app_id: '' \},\s*call: require_root_password/);
-  assert.match(adapter, /\[ MANAGER, 'start', 'install', app_id, 'restore' \]/);
-  assert.match(manager, /if \[ "\$source" = restore \]; then/);
+  assert.match(adapter, /\[ MANAGER, 'start', 'install', app_id, 'repair' \]/);
+  assert.match(manager, /if \[ "\$source" = repair \]; then/);
   assert.match(manager, /\[ -f "\$manifest" \] && \[ ! -L "\$manifest" \] && \[ -s "\$manifest" \] \|\| return 28/);
   assert.match(manager, /preflight_install \|\| return \$\?/);
 });

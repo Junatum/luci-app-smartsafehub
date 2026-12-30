@@ -31,6 +31,8 @@ interface AppsPageProps {
   onRepair: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
   onUpdate: (id: string) => Promise<void>;
+  /** The router is not linked to an account, so its apps cannot be restored yet. */
+  accountRequired?: boolean;
   /** All public demo actions are local-only; no installs or real app launch. */
   demo?: boolean;
   onDemoAction?: () => void;
@@ -62,6 +64,9 @@ const OPERATION_MESSAGES: Readonly<Record<string, string>> = {
   E43: '다른 앱이 관리하는 패키지가 포함되어 있어 제거할 수 없습니다.',
   E44: '기존 시스템에 영향을 줄 수 있어 앱 제거가 차단됐습니다.',
   E45: '앱 제거에 실패했습니다.',
+  E61: '공유기가 SmartSafeHub에 아직 등록되지 않아 설치하지 못했습니다. 잠시 후 다시 시도하고, 계속되면 SmartSafeHub 계정에 연결해 주세요.',
+  E62: '구매가 필요한 앱입니다. SmartSafeHub에서 앱을 구매한 뒤 다시 설치해 주세요.',
+  E63: 'SmartSafeHub 서버에 연결하지 못해 설치하지 않았습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
 };
 
 const TABS: readonly { id: AppsCategory; label: string }[] = [
@@ -149,7 +154,7 @@ function AppsLauncherCard({ demo, onDemoAction, loadLan }: {
 }
 
 export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, installStatus, metrics, statusError,
-  onRefreshStatus, onInstall, onRepair, onUpdate, onRemove, demo = false, onDemoAction }: AppsPageProps) {
+  onRefreshStatus, onInstall, onRepair, onUpdate, onRemove, accountRequired = false, demo = false, onDemoAction }: AppsPageProps) {
   const [highlightedAppId, setHighlightedAppId] = useState(() => demo ? null : appsHighlightFromHash(window.location.hash));
   const [category, setCategory] = useState<AppsCategory>('all');
   const [query, setQuery] = useState('');
@@ -380,11 +385,17 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
         <AppsStorageCard storage={metrics?.storage} />
       </div>
 
+      {accountRequired && !restoring ? (
+        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+          <strong>앱을 복원하려면 계정을 연결해 주세요.</strong>
+          <p class="mb-0 mt-1 text-xs">펌웨어를 새로 설치하거나 공유기를 초기화한 뒤 SmartSafeHub 계정에 연결하면, 이 공유기에 설치했던 앱을 자동으로 다시 설치합니다. <a class="font-bold underline" href="#account">계정 연결하기</a></p>
+        </div>
+      ) : null}
       {restore && (restore.phase === 'starting' || restore.phase === 'running' || restore.phase === 'failed') ? (
         <div aria-live="polite" class={`rounded-2xl border p-4 text-sm ${restore.phase === 'failed' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-teal-200 bg-teal-50 text-teal-900'}`} role="status">
-          <strong>{restore.phase === 'failed' ? 'Apps 자동 복원을 완료하지 못했습니다.' : '펌웨어 업데이트 후 Apps를 복원하는 중입니다.'}</strong>
+          <strong>{restore.phase === 'failed' ? 'Apps 자동 복원을 완료하지 못했습니다.' : '이 공유기에 설치했던 앱을 복원하는 중입니다.'}</strong>
           {restore.appId ? <span> · {restore.appId}</span> : null}
-          {restore.phase === 'failed' ? <p class="mb-0 mt-1 text-xs">{OPERATION_MESSAGES[restore.code] ?? '승인·연결·설치 상태를 확인해 주세요.'} 필요한 경우 앱 카드에서 재설치 또는 설치 마무리를 진행할 수 있습니다.</p> : <p class="mb-0 mt-1 text-xs">검증된 패키지만 다시 설치합니다. 완료될 때까지 앱 설치·제거를 시작하지 마세요.</p>}
+          {restore.phase === 'failed' ? <p class="mb-0 mt-1 text-xs">{OPERATION_MESSAGES[restore.code] ?? '승인·연결·설치 상태를 확인해 주세요.'} 필요한 경우 앱 카드에서 다시 설치할 수 있습니다.</p> : <p class="mb-0 mt-1 text-xs">검증된 패키지만 다시 설치합니다. 완료될 때까지 앱 설치·제거를 시작하지 마세요.</p>}
         </div>
       ) : null}
       {showJob && job ? (

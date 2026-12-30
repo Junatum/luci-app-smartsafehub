@@ -246,6 +246,18 @@ check("if (action === 'remove') closeRemoveDialog()" in page,
 check("if (!installStatus || statusError || pending !== null || running || restoring) return;" in page,
       'operation must preserve status and concurrency guards')
 
+# Purchase failures must tell the user what to do, and an unlinked router must
+# explain that linking an account brings its apps back.
+for code, words in [('E61', '계정에 연결'), ('E62', '구매가 필요한 앱'), ('E63', '인터넷 연결')]:
+    line = next((row for row in page.splitlines() if row.strip().startswith(f'{code}:')), '')
+    check(words in line, f'{code} must explain the purchase failure')
+check('accountRequired && !restoring' in page and '앱을 복원하려면 계정을 연결해 주세요.' in page and
+      'href="#account">계정 연결하기</a>' in page,
+      'unlinked router must be told how to restore its apps')
+check('accountRequired={dashboardAccountRegistered === false || deviceRecoveryRequired}' in
+      (root / 'frontend/src/app/App.tsx').read_text(),
+      'account notice must cover both unlinked and reset routers')
+
 # Installing still uses the existing confirmation and neither action bypasses RPC guards.
 check("action === 'install' && !window.confirm" in page, 'existing install confirmation must remain')
 check("<OperationIndicator action={activeAction} />" in page, 'loading must show on app and orphan entries')

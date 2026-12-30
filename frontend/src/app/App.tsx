@@ -345,6 +345,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
           metrics={appsMetrics.data}
           statusError={appsStatus.error ?? (appsStatus.data?.ready === false ? '설치 상태를 확인하고 있습니다.' : null)}
           onRefreshStatus={() => void appsStatus.refresh()}
+          accountRequired={dashboardAccountRegistered === false || deviceRecoveryRequired}
           onInstall={async (id) => {
             await installVerifiedApp(id);
             await appsStatus.refresh();
