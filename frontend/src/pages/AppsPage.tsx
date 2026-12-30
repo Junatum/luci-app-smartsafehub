@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AppsIcon, ReloadIcon, QrCodeIcon } from '../components/Icons';
 import { AppsStorageCard } from '../components/AppsStorageCard';
 import { AppsArtwork } from '../components/AppsArtwork';
+import { AppsInstallDialog } from '../components/AppsInstallDialog';
 import { AppsCategoryIcon, appsCategoryOf } from '../components/AppsCategoryIcon';
 import { safeDeveloperUrl } from '../utils/appsDeveloper';
 import type { AppsCategory } from '../components/AppsCategoryIcon';
@@ -13,6 +14,7 @@ import { createQrMatrix } from '../utils/qrMatrix';
 import { formatStorageBytes } from '../utils/appsStorage';
 import { isFirstPartyPublisher } from '../utils/appsPublisher';
 import { appsJobNoticeKey, readDismissedAppsJob, saveDismissedAppsJob } from '../utils/appsJobNotice';
+import { appsInstallLabel, appsOffer } from '../utils/appsOffer';
 import { appsHighlightFromHash } from '../utils/appsHighlight';
 import { compareJarbisVersions, JARBIS_FULL_FEATURE_VERSION } from '../utils/jarbisCompatibility';
 
@@ -66,7 +68,7 @@ const OPERATION_MESSAGES: Readonly<Record<string, string>> = {
   E45: '앱 제거에 실패했습니다.',
   E61: '공유기가 SmartSafeHub에 아직 등록되지 않아 설치하지 못했습니다. 잠시 후 다시 시도하고, 계속되면 SmartSafeHub 계정에 연결해 주세요.',
   E62: '구매가 필요한 앱입니다. SmartSafeHub에서 앱을 구매한 뒤 다시 설치해 주세요.',
-  E63: 'SmartSafeHub 서버에 연결하지 못해 설치하지 않았습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
+  E63: '구매를 확인하지 못해 설치하지 않았습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
 };
 
 const TABS: readonly { id: AppsCategory; label: string }[] = [
@@ -81,7 +83,7 @@ const TABS: readonly { id: AppsCategory; label: string }[] = [
 
 type AppAction = 'install' | 'repair' | 'update' | 'remove';
 
-function OperationIndicator({ action }: { action: AppAction }) {
+function OperationIndicator({ action, purchasing = false }: { action: AppAction; purchasing?: boolean }) {
   const removing = action === 'remove';
   return (
     <span aria-live="polite" class={`inline-flex items-center gap-1.5 text-xs font-bold ${removing ? 'text-red-700' : 'text-teal-700'}`} role="status">
@@ -89,7 +91,7 @@ function OperationIndicator({ action }: { action: AppAction }) {
         <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" opacity="0.25" />
         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
       </svg>
-      {removing ? '제거 중…' : action === 'update' ? '업데이트 중…' : action === 'repair' ? '복원 중…' : '설치 중…'}
+      {removing ? '제거 중…' : action === 'update' ? '업데이트 중…' : action === 'repair' ? '복원 중…' : purchasing ? '구매 확인 및 설치 중…' : '설치 중…'}
     </span>
   );
 }
@@ -164,6 +166,10 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
   const [removeTarget, setRemoveTarget] = useState<VerifiedApp | null>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement>(null);
   const removeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [installTarget, setInstallTarget] = useState<VerifiedApp | null>(null);
+  const installTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Set while this page installs a free app the user did not have yet.
+  const [freePurchase, setFreePurchase] = useState<VerifiedApp | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedJob, setDismissedJob] = useState<string | null>(readDismissedAppsJob);
   // The optional highlight is only a visual guide; never filter or implicitly
@@ -204,6 +210,7 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
     setDismissedJob(key);
     saveDismissedAppsJob(key);
   };
+  const boughtApp = job?.phase === 'success' && job.action === 'install' && freePurchase?.id === job.appId ? freePurchase : null;
   const showJob = job && job.phase !== 'idle' && jobKey !== dismissedJob;
   useEffect(() => {
     if (job?.phase !== 'success' || !showJob) return;
@@ -254,10 +261,22 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
     setRemoveTarget(app);
   };
 
+  const closeInstallDialog = () => {
+    setInstallTarget(null);
+    installTriggerRef.current?.focus();
+  };
+
+  const openInstallDialog = (app: VerifiedApp, trigger: HTMLButtonElement) => {
+    if (!installStatus || statusError || pending !== null || running || restoring) return;
+    installTriggerRef.current = trigger;
+    setInstallTarget(app);
+  };
+
   const requestOperation = async (app: VerifiedApp, action: AppAction) => {
     if (!installStatus || statusError || pending !== null || running || restoring) return;
     if (demo) {
       if (action === 'remove') closeRemoveDialog();
+      if (action === 'install') closeInstallDialog();
       onDemoAction?.();
       return;
     }
@@ -265,9 +284,10 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
       const adoptionNotice = installStatus.installed[app.id]?.managed ? '' : '\n\n업데이트가 완료되면 SmartSafeHub Apps에서 이 앱을 관리하고 제거할 수 있습니다.';
       if (!window.confirm(`${app.name} 앱을 최신 승인 버전으로 업데이트하시겠습니까?${adoptionNotice}\n\n업데이트 중 공유기를 재부팅하지 마세요.`)) return;
     }
-    if (action === 'install' && !window.confirm(`${app.name} 앱을 설치하시겠습니까?\n\n앱을 변경하는 동안 공유기를 재부팅하지 마세요.`)) return;
     if (action === 'repair' && !window.confirm(`${app.name} 앱의 누락된 패키지를 복원하시겠습니까?\n\n기존 설치 기록과 최신 승인 패키지를 검증합니다. 복원 중 공유기를 재부팅하지 마세요.`)) return;
     if (action === 'remove') closeRemoveDialog();
+    if (action === 'install') closeInstallDialog();
+    setFreePurchase(action === 'install' && appsOffer(app) === 'free' ? app : null);
     setActionError(null);
     setPending({ appId: app.id, action });
     try {
@@ -358,6 +378,15 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
           </div>
         </div>
       ) : null}
+      {installTarget ? (
+        <AppsInstallDialog
+          accountRequired={accountRequired}
+          app={installTarget}
+          disabled={!installStatus || Boolean(statusError) || pending !== null || running || restoring}
+          onCancel={closeInstallDialog}
+          onConfirm={() => void requestOperation(installTarget, 'install')}
+        />
+      ) : null}
       {highlightedAppId === 'jarbis' ? <section aria-label="Jarbis 설치 안내" class="ssh-apps-guide flex flex-col gap-2 rounded-2xl border border-teal-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0 flex-1">
           <p class="m-0 text-xs font-extrabold tracking-widest text-teal-700">스마트홈 시작하기 · 1단계</p>
@@ -376,7 +405,7 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
               : 'Jarbis가 설치되어 있습니다. 기존 기기 기능을 사용하거나 스마트홈에서 추가 지원 여부를 확인할 수 있습니다.'}</p>
             <a class="ssh-apps-guide-return mt-2 inline-flex min-h-9 items-center rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800" href="#smarthome">스마트홈으로 돌아가기</a>
           </>
-          : <p class="m-0 text-sm text-slate-600">아래 Jarbis 카드에서 <strong>{guidedState?.managed || guidedState?.partial ? '재설치 또는 설치 마무리' : '설치'}</strong>를 눌러 주세요. 설치는 직접 확인한 후에만 진행됩니다.</p>}
+          : <p class="m-0 text-sm text-slate-600">아래 Jarbis 카드에서 <strong>{guidedState?.managed || guidedState?.partial ? '재설치 또는 설치 마무리' : appsInstallLabel(appsOffer(guidedJarbis))}</strong>를 눌러 주세요. 설치는 직접 확인한 후에만 진행됩니다.</p>}
         </div>
         <p class="ssh-apps-guide-caption m-0 text-xs text-slate-500 sm:max-w-60">다른 검증 앱도 함께 둘러보실 수 있습니다.</p>
       </section> : null}
@@ -402,8 +431,9 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
         <div aria-live="polite" class={`rounded-2xl border p-4 text-sm ${job.phase === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-800' : running && job.action === 'remove' ? 'border-red-200 bg-red-50 text-red-800' : 'border-teal-200 bg-teal-50 text-teal-900'}`} role="status">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              {running ? (job.action === 'remove' ? '앱 제거 중' : job.action === 'update' ? '앱 업데이트 중' : '앱 설치 중') : job.phase === 'success' ? '마지막 앱 작업 완료' : '마지막 앱 작업 실패'}
-              {job.appId ? ` · ${job.appId}` : ''}
+              {running ? (job.action === 'remove' ? '앱 제거 중' : job.action === 'update' ? '앱 업데이트 중' : '앱 설치 중') : boughtApp ? `${boughtApp.name} 앱을 무료로 구매하고 설치했습니다.` : job.phase === 'success' ? '마지막 앱 작업 완료' : '마지막 앱 작업 실패'}
+              {boughtApp ? <p class="mb-0 mt-1 text-xs">구매 기록은 {accountRequired ? '이 공유기에' : '연결된 SmartSafeHub 계정에'} 저장되었습니다.</p> : null}
+              {job.appId && !boughtApp ? ` · ${job.appId}` : ''}
               {job.code && job.code !== 'NONE' ? ` · 오류 코드 ${job.code}` : ''}
               {job.phase === 'failed' && job.code && OPERATION_MESSAGES[job.code]
                 ? <p class="mb-0 mt-1 text-xs">{OPERATION_MESSAGES[job.code]}</p> : null}
@@ -475,6 +505,8 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
                   const activeAction = pending?.appId === app.id ? pending.action : running && job?.appId === app.id ? jobAction : null;
                   const disabled = !installStatus || Boolean(statusError) || pending !== null || running || restoring;
                   const removable = managed && (installed || Boolean(state?.partial));
+                  const offer = appsOffer(app);
+                  const purchasing = freePurchase?.id === app.id;
                   const launchPath = installed && state?.webUiReady ? approvedAppPath(app.id, app.webUi) : null;
                   return (
                     <article
@@ -503,6 +535,7 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
                             <span class="text-xs text-slate-500" title={installed ? '공유기에 설치된 대표 APK 패키지 버전입니다.' : '현재 제공 중인 승인 버전입니다.'}>
                               {installed ? installedVersion ? `설치 v${installedVersion}` : '설치 버전 확인 불가' : `v${app.version}`}
                             </span>
+                            {installed && app.pricing === 'free' ? <strong class="text-xs font-bold text-teal-700">무료</strong> : null}
                             {updateAvailable ? <span class="ssh-apps-update-badge rounded-full border px-2 py-0.5 text-[11px] font-bold">업데이트 가능</span> : null}
                           </div>
                           {!updateAvailable && state?.updateBlocked ? (
@@ -530,7 +563,7 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
                         ) : (
                           <span class="text-xs font-bold text-slate-500">✓ 검증된 앱</span>
                         )}
-                        {activeAction ? <OperationIndicator action={activeAction} /> : (
+                        {activeAction ? <OperationIndicator action={activeAction} purchasing={purchasing} /> : (
                           <span class="flex flex-wrap items-center gap-2">
                             {managed && state?.partial && !installed && !updateAvailable ? (
                               <button class="min-h-9 rounded-lg border border-teal-300 bg-white px-3 text-xs font-bold text-teal-800 hover:bg-teal-50 disabled:opacity-50" disabled={disabled} onClick={() => void requestOperation(app, 'repair')} type="button">설치 마무리</button>
@@ -547,12 +580,16 @@ export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, i
                             ) : null}
                             {installed && !managed ? <span class="text-xs text-slate-500" title={updateAvailable ? "승인된 버전으로 업데이트하면 Apps에서 관리할 수 있습니다." : "Apps 관리 대상으로 전환하기 전에는 제거할 수 없습니다."}>기존에 설치됨</span>
                           : state?.partial && !managed ? <span class="text-xs text-amber-700">일부 패키지 설치됨</span>
-                          : <button
-                              class={`min-h-9 rounded-lg border bg-white px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 ${removable ? 'border-red-300 text-red-700 hover:bg-red-50 focus-visible:ring-red-100' : 'border-teal-300 text-teal-800 hover:bg-teal-50 focus-visible:ring-teal-200'}`}
+                          : <>
+                            {!managed && offer === 'free' ? <strong class="mr-1 text-[17px] font-extrabold leading-none text-teal-700">무료</strong>
+                              : !managed && offer === 'owned' ? <span class="mr-1 text-xs font-bold text-slate-500">구매함</span> : null}
+                            <button
+                              class={`min-h-9 rounded-lg border px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 ${removable ? 'bg-white border-red-300 text-red-700 hover:bg-red-50 focus-visible:ring-red-100' : !managed && offer === 'free' ? 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-teal-200' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50 focus-visible:ring-teal-200'}`}
                               disabled={disabled || (Boolean(state?.partial) && !managed)}
-                              onClick={(event) => removable ? openRemoveDialog(app, event.currentTarget) : void requestOperation(app, managed ? 'repair' : 'install')}
+                              onClick={(event) => removable ? openRemoveDialog(app, event.currentTarget) : managed ? void requestOperation(app, 'repair') : openInstallDialog(app, event.currentTarget)}
                               type="button"
-                            >{removable ? '제거' : managed ? '재설치' : '설치'}</button>}
+                            >{removable ? '제거' : managed ? '재설치' : appsInstallLabel(offer)}</button>
+                          </>}
                           </span>
                         )}
                       </div>

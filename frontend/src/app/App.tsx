@@ -244,6 +244,8 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     const key = `${appsJobId ?? ''}:${appsJobPhase}:${appsRestorePhase ?? ''}`;
     if (key === previousAppsRefreshKey.current) return;
     previousAppsRefreshKey.current = key;
+    // The router notes a new purchase locally; read it without a Hub request.
+    void apps.refresh();
     void Promise.allSettled([refreshAppsStatus(), refreshAppsMetrics()]).then(() => {
       void appsStatus.refresh();
       void appsMetrics.refresh();

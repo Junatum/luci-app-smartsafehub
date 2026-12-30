@@ -141,6 +141,14 @@ API 계약은 Hub 저장소 `docs/APP-STORE.md`의 **Pricing and purchases**가 
 - **제거**: 제거에 성공하면 `/etc/smartsafehub/apps-removals-pending/<앱 ID>`에 표시하고 `DELETE /app-store/device-apps/<앱 ID>`를 보냅니다. 실패하면 기기 동기화 때마다 다시 시도하며, 제거 결과에는 영향을 주지 않습니다. 그 전에 같은 앱의 구매 확인을 다시 받으면 표시를 지워 삭제를 보내지 않습니다.
 - 토큰은 로그나 상태 파일에 남기지 않습니다.
 
+## 가격과 구매 여부 표시 (1.1.1-r8)
+
+- **가격**: 카탈로그의 `pricing`을 RPC가 `free`, `paid` 또는 빈 값으로 전달합니다. 값을 알 수 없으면 무료로 추측하지 않고 가격 없이 **설치**만 표시합니다.
+- **구매함**: 카탈로그를 갱신할 때 `smartsafehub-apps-hub purchased`가 `GET /app-store/purchases` 결과를 `/tmp/smartsafehub/apps-purchased`에 저장합니다. 설치 전 구매 확인에 성공하면 그 앱도 바로 추가합니다. 서버에 연결하지 못하면 이전 목록을 유지하고, 기기 인증이 거부되면 지웁니다.
+- 구매 여부는 **표시용**입니다. 목록이 없거나 오래되어도 설치 전에는 항상 `POST /app-store/purchases`로 다시 확인합니다.
+- `GET /app-store/purchases`는 Hub 1.4.311부터 제공합니다. 이전 Hub에서는 "구매함" 대신 **구매 후 설치**가 표시될 뿐 설치는 정상 동작합니다.
+- 새로 설치할 때는 `AppsInstallDialog`에서 가격과 구매 기록이 저장되는 곳을 보여준 뒤 진행합니다. 재설치·설치 마무리와 업데이트의 확인 방식은 그대로입니다.
+
 ## 펌웨어 업데이트 후 Apps 복원
 
 - 복원할 앱은 Hub의 `GET /app-store/device-apps` 목록으로 정합니다. **1.1.1-r7 이상에서 새로 설치한 앱만** 목록에 있으며, 이전에 설치한 앱은 옮기지 않습니다. 이전 앱의 소유권 기록만 남은 경우 Apps 화면의 **재설치**로 다시 설치하면 목록에 추가됩니다.

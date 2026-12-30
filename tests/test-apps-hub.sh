@@ -93,6 +93,26 @@ for case in 401:3 403:4 404:5 500:1 302:1; do
 done
 with MOCK_CURL_BACKEND=/usr/bin/false expect 1 purchase retro-arcade
 
+# Purchased apps only label cards: keep the last answer during an outage, drop
+# it when this router loses its registration.
+OWNED="$TMP/runtime/apps-purchased"
+[ "$(cat "$OWNED")" = retro-arcade ] || fail 'a confirmed purchase must be noted once'
+: > "$HUB_TEST_LOG"
+with HUB_TEST_RESPONSE='{"apps":[{"id":"arcdrop"},{"id":"wake-on-lan"}]}' expect 0 purchased
+[ "$(cat "$HUB_TEST_LOG")" = "GET $API/purchases " ] || fail 'purchased list request is wrong'
+[ "$(cat "$OWNED")" = "$(printf 'arcdrop\nwake-on-lan')" ] || fail 'purchased list was not replaced'
+with HUB_TEST_RESPONSE='{"status":"recorded"}' expect 0 purchase retro-arcade
+for status in 405 500; do with MOCK_CURL_STATUS="$status" expect 1 purchased; done
+with HUB_TEST_RESPONSE='not json' expect 1 purchased
+[ "$(cat "$OWNED")" = "$(printf 'arcdrop\nwake-on-lan\nretro-arcade')" ] || fail 'outage changed the purchased list'
+with MOCK_CURL_STATUS=403 expect 4 purchase jarbis
+! grep -Fxq jarbis "$OWNED" || fail 'refused purchase was noted'
+with HUB_TEST_RESPONSE='{"apps":[]}' expect 0 purchased
+[ -f "$OWNED" ] && [ ! -s "$OWNED" ] || fail 'empty purchased list was not stored'
+printf 'arcdrop\n' > "$OWNED"
+with MOCK_CURL_STATUS=401 expect 3 purchased
+[ ! -e "$OWNED" ] || fail 'unregistered router kept purchases'
+
 # Restore list: an unlinked router differs from an outage or a bad answer.
 with HUB_TEST_RESPONSE='{"apps":[{"id":"retro-arcade"},{"id":"wake-on-lan"}]}' expect 0 list
 [ "$(cat "$TMP/out")" = "$(printf 'retro-arcade\nwake-on-lan')" ] || fail 'restore list is wrong'

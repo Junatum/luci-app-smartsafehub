@@ -258,10 +258,33 @@ check('accountRequired={dashboardAccountRegistered === false || deviceRecoveryRe
       (root / 'frontend/src/app/App.tsx').read_text(),
       'account notice must cover both unlinked and reset routers')
 
-# Installing still uses the existing confirmation and neither action bypasses RPC guards.
-check("action === 'install' && !window.confirm" in page, 'existing install confirmation must remain')
-check("<OperationIndicator action={activeAction} />" in page, 'loading must show on app and orphan entries')
-check("{removing ? '제거 중…' : action === 'update' ? '업데이트 중…' : action === 'repair' ? '복원 중…' : '설치 중…'}" in page,
+# A new install must show the price and be confirmed in the dialog; the card
+# button alone never calls the install RPC.
+dialog = (root / 'frontend/src/components/AppsInstallDialog.tsx').read_text()
+check(": managed ? void requestOperation(app, 'repair') : openInstallDialog(app, event.currentTarget)}" in page,
+      'a new install must open the purchase dialog')
+check(page.count("requestOperation(installTarget, 'install')") == 1 and
+      page.count("requestOperation(app, 'install')") == 0 and page.count('onInstall(app.id)') == 1,
+      'dialog approval must be the only way to install')
+check('disabled={!installStatus || Boolean(statusError) || pending !== null || running || restoring}\n          onCancel' in page,
+      'dialog approval must respect status and concurrency guards')
+check('leading-none text-teal-700">무료</strong>' in page and '>구매함</span>' in page,
+      'cards must show whether an app is free or already purchased')
+check("installed && app.pricing === 'free'" in page, 'installed free apps must stay marked as free')
+check('요금이 청구되지 않으며 결제 수단도 필요 없습니다.' in dialog and '무료로 구매하고 설치' in dialog and
+      '이미 구매한 앱이라 새로 구매하지 않습니다.' in dialog,
+      'dialog must explain a free purchase and an app the user already has')
+check("accountRequired ? '이 공유기' : '연결된 SmartSafeHub 계정'" in dialog and
+      '나중에 계정을 연결하면 계정으로 옮겨집니다.' in dialog,
+      'dialog must say where the purchase is kept')
+check('aria-modal="true"' in dialog and "event.key === 'Escape'" in dialog and "event.key === 'Tab'" in dialog and
+      'cancelRef.current?.focus()' in dialog,
+      'install dialog must be accessible by keyboard')
+check('앱을 무료로 구매하고 설치했습니다.' in page and 'boughtApp ?' in page,
+      'a finished free purchase must be confirmed to the user')
+check("<OperationIndicator action={activeAction} purchasing={purchasing} />" in page and
+      "<OperationIndicator action={activeAction} />" in page, 'loading must show on app and orphan entries')
+check("{removing ? '제거 중…' : action === 'update' ? '업데이트 중…' : action === 'repair' ? '복원 중…' : purchasing ? '구매 확인 및 설치 중…' : '설치 중…'}" in page,
       'install, repair, update and remove must show distinct spinner states')
 check("job.action === 'remove' ? '앱 제거 중' : job.action === 'update' ? '앱 업데이트 중' : '앱 설치 중'" in page,
       'running job status must use the action name')

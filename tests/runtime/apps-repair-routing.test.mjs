@@ -9,7 +9,7 @@ test('재설치와 설치 마무리는 복원 API로 연결하고 신규 설치�
   const page = source('frontend/src/pages/AppsPage.tsx');
   const api = source('frontend/src/api/smartsafehub.ts');
   const shell = source('frontend/src/app/App.tsx');
-  assert.match(page, /requestOperation\(app, managed \? 'repair' : 'install'\)/);
+  assert.match(page, /managed \? void requestOperation\(app, 'repair'\) : openInstallDialog\(app, event\.currentTarget\)/);
   assert.match(page, /requestOperation\(app, 'repair'\)/);
   assert.match(page, /if \(action === 'install'\) await onInstall\(app\.id\)/);
   assert.match(page, /else if \(action === 'repair'\) await onRepair\(app\.id\)/);
