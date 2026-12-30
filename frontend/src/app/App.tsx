@@ -25,6 +25,7 @@ import { useLan } from '../hooks/useLan';
 import { useWan } from '../hooks/useWan';
 import { useSafeShieldActions } from '../hooks/useSafeShieldActions';
 import { useSafeShieldRules } from '../hooks/useSafeShieldRules';
+import { useAppsUpdateCount } from '../hooks/useAppsUpdateCount';
 import { useSafeShieldStatistics } from '../hooks/useSafeShieldStatistics';
 import { useSafeShieldStatus } from '../hooks/useSafeShieldStatus';
 import { useSoftwareUpdates } from '../hooks/useSoftwareUpdates';
@@ -115,6 +116,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     pollInterval: (data) => jarbisNeedsUpgrade ? null : !data?.ready || data?.refreshing ? 2_000 : data?.job.phase === 'running' || data?.job.phase === 'starting' || data?.restore?.phase === 'running' || data?.restore?.phase === 'starting' ? 3000 : 12000,
     staleTimeMs: 3000,
   });
+  const appsUpdateCount = useAppsUpdateCount(route === 'apps', apps.data, appsStatus.data);
   // Optional metrics never participate in the status/error guard for buttons.
   const appsMetrics = useAsyncResource<AppsMetrics>({
     active: route === 'apps',
@@ -757,6 +759,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
       }
       route={route}
       updateCount={updateCount}
+      appsUpdateCount={appsUpdateCount}
     >
       {!embeddedPrivacy && (privacyEditor || privacySummary)}
       {content}
