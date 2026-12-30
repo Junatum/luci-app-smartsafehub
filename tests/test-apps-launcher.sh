@@ -391,6 +391,24 @@ grep -Fq 'data-status-filter="installed"' "$TMP/page"
 grep -Fq 'data-status-filter="uninstalled"' "$TMP/page"
 ! grep -Fq 'href="http://192.168.44.1/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
+stage='LAN-only launcher confirmation'
+origin=https://apps.smartsafehub.com
+probe() { wanted="$1"; shift; expect_cgi "$wanted" PATH_INFO=/ready HTTP_HOST="$TEST_LAN_IP" HTTP_ORIGIN="$origin" "$@"; }
+probe 'SmartSafeHub-Launcher/1'
+grep -Fq "Access-Control-Allow-Origin: $origin" "$TMP/page"
+if grep -Eq 'arcdrop|future-game|192[.]168|Allow-Credentials' "$TMP/page"; then exit 1; fi
+probe '403 Forbidden' HTTP_ORIGIN=
+probe '403 Forbidden' HTTP_ORIGIN=http://apps.smartsafehub.com
+probe '403 Forbidden' HTTP_ORIGIN=https://other.example
+probe '403 Forbidden' HTTP_HOST=apps.smartsafehub.com
+probe '403 Forbidden' TEST_ROUTE_VIA='via 192.168.44.10'
+probe '403 Forbidden' TEST_PEER_DEV=wan
+probe '403 Forbidden' SERVER_ADDR=203.0.113.10
+probe '404 Not Found' QUERY_STRING=next
+probe '405 Method Not Allowed' REQUEST_METHOD=POST
+probe "Access-Control-Allow-Private-Network: true" REQUEST_METHOD=OPTIONS
+probe 'Access-Control-Allow-Private-Network: true' REQUEST_METHOD=OPTIONS HTTP_ACCESS_CONTROL_REQUEST_METHOD=GET HTTP_ACCESS_CONTROL_REQUEST_PRIVATE_NETWORK=true
+expect_lines 1 "$TEST_JOB_REQUESTS"
 stage='local assets and icon ACL'
 expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css
 expect_cgi 'Content-Type: text/javascript' PATH_INFO=/launcher.mjs
