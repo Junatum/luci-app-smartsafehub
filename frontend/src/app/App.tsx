@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { fetchActivityHistory, fetchAppsCatalog, fetchAppsStatus, fetchAppsMetrics, refreshAppsCatalog, refreshAppsStatus, refreshAppsMetrics, installVerifiedApp, repairVerifiedApp, updateVerifiedApp, removeVerifiedApp, fetchGuestWifiQr, fetchRecommendedRulesStatus, refreshRecommendedRulesStatus,
-  revokeRecommendedRule, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
+  revokeRecommendedRule, fetchLanSettings, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
 
 import { fetchSafeShieldStatistics, setSafeShieldStatisticsPrivacy } from '../api/safeshield';
 import { AppShell } from '../components/AppShell';
@@ -334,6 +334,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     case 'apps':
       content = (
         <AppsPage
+          loadLan={fetchLanSettings}
           data={apps.data?.ready === false ? null : apps.data}
           error={apps.error ?? (apps.data?.refreshFailed && !apps.data?.ready ? '앱 목록 갱신에 실패했습니다. 서버 연결을 확인해 주세요.' : null)}
           loading={apps.loading || (!!apps.data && !apps.data.ready && !apps.data.refreshFailed)}

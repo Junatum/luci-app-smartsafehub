@@ -17,6 +17,7 @@ import { appsHighlightFromHash } from '../utils/appsHighlight';
 import { compareJarbisVersions, JARBIS_FULL_FEATURE_VERSION } from '../utils/jarbisCompatibility';
 
 interface AppsPageProps {
+  loadLan?: () => Promise<{ lan: { address: string } }>;
   data: AppsCatalog | null;
   error: string | null;
   loading: boolean;
@@ -91,12 +92,35 @@ function OperationIndicator({ action }: { action: AppAction }) {
 const APPS_LAUNCHER_URL = 'http://apps.smartsafehub.com/';
 const DEMO_LAUNCHER_QR_TEXT = 'SmartSafeHub Apps Launcher demo';
 
-function AppsLauncherCard({ demo, onDemoAction }: {
+function isLauncherAddress(address: string) {
+  const parts = address.split('.');
+  if (parts.length !== 4 || !parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)) return false;
+  const [first, second] = parts.map(Number);
+  return first === 10 || (first === 192 && second === 168) ||
+    (first === 172 && second !== undefined && second >= 16 && second <= 31);
+}
+
+function AppsLauncherCard({ demo, onDemoAction, loadLan }: {
+  loadLan: AppsPageProps['loadLan'];
   demo: boolean;
   onDemoAction: AppsPageProps['onDemoAction'];
 }) {
   const [showQr, setShowQr] = useState(false);
-  const matrix = useMemo(() => showQr ? createQrMatrix(demo ? DEMO_LAUNCHER_QR_TEXT : APPS_LAUNCHER_URL) : [], [showQr, demo]);
+  const path = '/cgi-bin/smartsafehub-app-launcher';
+  const [address, setAddress] = useState('');
+  const current = window.location;
+  const onLanIp = isLauncherAddress(current.hostname);
+  useEffect(() => {
+    if (demo || onLanIp || !loadLan) return;
+    let active = true;
+    void loadLan().then(({ lan }) => {
+      if (active) setAddress(isLauncherAddress(lan.address) ? lan.address : '');
+    }).catch(() => { if (active) setAddress(''); });
+    return () => { active = false; };
+  }, [demo, loadLan, onLanIp, showQr]);
+  const directUrl = onLanIp ? current.origin + path : address ? `${current.protocol}//${address}${path}` : '';
+  const qrUrl = directUrl || APPS_LAUNCHER_URL;
+  const matrix = useMemo(() => showQr ? createQrMatrix(demo ? DEMO_LAUNCHER_QR_TEXT : qrUrl) : [], [showQr, demo, qrUrl]);
   const size = matrix.length + 8;
   return <section aria-label="내 앱 실행하기" class="@container min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
     <div class="flex flex-col gap-3 @min-[38rem]:flex-row @min-[38rem]:items-center @min-[38rem]:justify-between">
@@ -110,7 +134,7 @@ function AppsLauncherCard({ demo, onDemoAction }: {
       </div>
       <div class="grid grid-cols-2 gap-2 @min-[38rem]:flex @min-[38rem]:shrink-0">
         {demo ? <button type="button" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-white hover:bg-teal-800" onClick={onDemoAction}><AppsIcon class="size-4" />내 앱 열기</button>
-          : <a class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>}
+          : <a class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-white hover:bg-teal-800" href={directUrl || path} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>}
         <button type="button" aria-expanded={showQr} aria-controls="apps-launcher-qr" onClick={() => setShowQr(value => !value)} class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-slate-700"><QrCodeIcon class="size-4" />{showQr ? 'QR 코드 닫기' : 'QR 코드'}</button>
       </div>
     </div>
@@ -119,12 +143,12 @@ function AppsLauncherCard({ demo, onDemoAction }: {
         <rect width={size} height={size} fill="white" />
         {matrix.map((row, y) => row.map((dark, x) => dark ? <rect key={`${x}-${y}`} x={x + 4} y={y + 4} width="1" height="1" fill="black" /> : null))}
       </svg>
-      <p class="m-0 text-xs text-slate-600">{demo ? "체험용 QR 코드입니다. 스캔해도 실제 공유기에 연결되지 않습니다." : "스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요."}</p>
+      <p class="m-0 text-xs text-slate-600">{demo ? "체험용 QR 코드입니다. 스캔해도 실제 공유기에 연결되지 않습니다." : directUrl ? "같은 Wi-Fi에서 스캔하면 현재 공유기로 바로 연결됩니다." : "공유기 주소를 확인할 수 없어 대표 주소를 표시합니다."}</p>
     </div> : null}
   </section>;
 }
 
-export function AppsPage({ data, error, loading, refreshing, onRetry, installStatus, metrics, statusError,
+export function AppsPage({ loadLan, data, error, loading, refreshing, onRetry, installStatus, metrics, statusError,
   onRefreshStatus, onInstall, onRepair, onUpdate, onRemove, demo = false, onDemoAction }: AppsPageProps) {
   const [highlightedAppId, setHighlightedAppId] = useState(() => demo ? null : appsHighlightFromHash(window.location.hash));
   const [category, setCategory] = useState<AppsCategory>('all');
@@ -352,7 +376,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
         <p class="ssh-apps-guide-caption m-0 text-xs text-slate-500 sm:max-w-60">다른 검증 앱도 함께 둘러보실 수 있습니다.</p>
       </section> : null}
       <div class="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]">
-        <AppsLauncherCard demo={demo} onDemoAction={onDemoAction} />
+        <AppsLauncherCard demo={demo} onDemoAction={onDemoAction} loadLan={loadLan} />
         <AppsStorageCard storage={metrics?.storage} />
       </div>
 
